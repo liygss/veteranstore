@@ -15,31 +15,40 @@ export const AppProvider = ({ children }) => {
   const [toast, setToast] = useState(null);
   const [users, setUsers] = useState([]);
 
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3000);
+  };
+
   // Listen for Supabase auth state changes (handles Google OAuth redirect callback)
   useEffect(() => {
+    const syncGoogleUser = async (session) => {
+      const supaUser = session.user;
+      const token = session.access_token;
+
+      localStorage.setItem('token', token);
+
+      try {
+        const res = await api.post('/auth/google', {
+          name: supaUser.user_metadata?.full_name || supaUser.email.split('@')[0],
+          email: supaUser.email,
+          avatar: supaUser.user_metadata?.avatar_url
+        });
+
+        const userData = res.data.user;
+        localStorage.setItem('user', JSON.stringify(userData));
+        setCurrentUser(userData);
+        showToast(`Selamat datang, ${userData.name}!`);
+      } catch (err) {
+        console.error('Google auth backend error:', err);
+        showToast('Gagal sinkronisasi akun Google');
+      }
+    };
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
         if (event === 'SIGNED_IN' && session) {
-          const supaUser = session.user;
-          const token = session.access_token;
-
-          localStorage.setItem('token', token);
-
-          try {
-            const res = await api.post('/auth/google', {
-              name: supaUser.user_metadata?.full_name || supaUser.email.split('@')[0],
-              email: supaUser.email,
-              avatar: supaUser.user_metadata?.avatar_url
-            });
-
-            const userData = res.data.user;
-            localStorage.setItem('user', JSON.stringify(userData));
-            setCurrentUser(userData);
-            showToast(`Selamat datang, ${userData.name}!`);
-          } catch (err) {
-            console.error('Google auth backend error:', err);
-            showToast('Gagal sinkronisasi akun Google');
-          }
+          await syncGoogleUser(session);
         } else if (event === 'SIGNED_OUT') {
           localStorage.removeItem('token');
           localStorage.removeItem('user');
@@ -49,11 +58,12 @@ export const AppProvider = ({ children }) => {
       }
     );
 
-    // Check existing session on mount
+    // Check existing session on mount — menangani race condition saat OAuth
+    // redirect: session sudah pulih sebelum listener SIGNED_IN terpasang.
     const initSession = async () => {
       const { data: { session } } = await supabase.auth.getSession();
-      if (session && !localStorage.getItem('token')) {
-        localStorage.setItem('token', session.access_token);
+      if (session && !localStorage.getItem('user')) {
+        await syncGoogleUser(session);
       }
     };
     initSession();
@@ -74,11 +84,6 @@ export const AppProvider = ({ children }) => {
       setCart([]);
     }
   }, [currentUser]);
-
-  const showToast = (msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
-  };
 
   const login = async (email, password) => {
     try {
