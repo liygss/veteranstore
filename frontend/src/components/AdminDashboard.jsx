@@ -70,7 +70,7 @@ const AdminDashboard = () => {
         </div>
 
         <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100/80 shadow-soft mb-8 relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #FFD600, #486C26)' }}></div>
+          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
           <h2 className="text-lg font-extrabold text-ink mb-4">Pengguna ({users.length})</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -103,7 +103,7 @@ const AdminDashboard = () => {
         </div>
 
         <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100/80 shadow-soft mb-8 relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #FFD600, #486C26, #FFD600)' }}></div>
+          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #C9A44C, #486C26, #C9A44C)' }}></div>
           <h2 className="text-lg font-extrabold text-ink mb-4">Semua Pesanan ({orders.length})</h2>
           {orders.length > 0 ? (
             <div className="space-y-3">
@@ -173,7 +173,7 @@ const AdminDashboard = () => {
                           <span className="font-bold text-ink truncate max-w-[200px]">{p.name}</span>
                         </div>
                       </td>
-                      <td className="py-3 pr-4 font-bold gradient-text">Rp {p.price?.toLocaleString('id-ID')}</td>
+                      <td className="py-3 pr-4 font-bold gradient-text price-num">Rp {p.price?.toLocaleString('id-ID')}</td>
                       <td className="py-3 pr-4">
                         <span className={`${p.status === 'active' ? 'badge-green' : 'badge-gray'} text-[10px]`}>
                           {p.status || 'inactive'}

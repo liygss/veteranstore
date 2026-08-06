@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import Reveal from './ui/Reveal';
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -48,7 +49,7 @@ const ProductDetail = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-14">
           {/* Images */}
-          <div className="space-y-4 animate-fade-up">
+          <Reveal className="space-y-4">
             <div className="aspect-square rounded-3xl overflow-hidden bg-gray-50 border border-gray-100/80 shadow-soft relative">
               <img
                 src={images[currentImg]}
@@ -61,7 +62,7 @@ const ProductDetail = () => {
                   {images.map((_, i) => (
                     <button key={i} onClick={() => setCurrentImg(i)}
                       className={`transition-all duration-500 rounded-full ${currentImg === i ? 'w-8 h-2 shadow-lg' : 'w-2 h-2 bg-white/50 hover:bg-white/80'}`}
-                      style={currentImg === i ? { background: 'linear-gradient(90deg, #FFD600, #486C26)' } : {}}
+                      style={currentImg === i ? { background: 'linear-gradient(90deg, #C9A44C, #486C26)' } : {}}
                     />
                   ))}
                 </div>
@@ -83,10 +84,10 @@ const ProductDetail = () => {
                 ))}
               </div>
             )}
-          </div>
+          </Reveal>
 
           {/* Info */}
-          <div className="animate-fade-up">
+          <Reveal delay={120}>
             <div className="flex items-center gap-2 mb-3">
               <span className="badge-green">{product.category}</span>
               <span className="badge-gray">{product.condition || 'Baik'}</span>
@@ -96,12 +97,12 @@ const ProductDetail = () => {
               {product.name}
             </h1>
 
-            <p className="text-3xl font-extrabold mb-6 gradient-text">
+            <p className="text-3xl font-extrabold mb-6 gradient-text price-num">
               Rp {product.price?.toLocaleString('id-ID')}
             </p>
 
             <div className="bg-white rounded-2xl p-5 border border-gray-100/80 shadow-soft mb-5 relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #FFD600, #486C26)' }}></div>
+              <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
               <h3 className="font-bold text-sm text-gray-400 uppercase tracking-[0.1em] mb-3">Deskripsi</h3>
               <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-wrap">
                 {product.description || 'Tidak ada deskripsi.'}
@@ -109,7 +110,7 @@ const ProductDetail = () => {
             </div>
 
             <div className="bg-white rounded-2xl p-5 border border-gray-100/80 shadow-soft mb-8 relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #FFD600, #486C26, #FFD600)' }}></div>
+              <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #C9A44C, #486C26, #C9A44C)' }}></div>
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
                   <p className="text-gray-400 text-xs font-medium">Penjual</p>
@@ -126,12 +127,12 @@ const ProductDetail = () => {
               onClick={handleAdd}
               className="w-full text-white py-4 rounded-2xl font-bold text-sm transition-all duration-300 flex items-center justify-center gap-3 active:scale-[0.98] group"
               style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 8px 30px -5px rgba(22,33,15,0.5)' }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 14px 40px -5px rgba(72,108,38,0.5), 0 0 30px rgba(255,214,0,0.1)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+              onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 14px 40px -5px rgba(72,108,38,0.5), 0 0 30px rgba(201,164,76,0.15)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
               onMouseLeave={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #16210F, #2D4A1A)'; e.currentTarget.style.boxShadow = '0 8px 30px -5px rgba(22,33,15,0.5)'; e.currentTarget.style.transform = ''; }}>
               <i className="fa-solid fa-cart-plus group-hover:scale-110 transition-transform"></i>
               Tambah ke Keranjang
             </button>
-          </div>
+          </Reveal>
         </div>
       </div>
     </div>

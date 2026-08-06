@@ -154,7 +154,7 @@ const JualBarang = () => {
         </div>
 
         <form onSubmit={handleSubmit} className="bg-white rounded-3xl p-5 md:p-8 border border-gray-100/80 shadow-soft space-y-6 animate-fade-up relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[3px]" style={{ background: 'linear-gradient(90deg, #486C26, #FFD600, #486C26)' }}></div>
+          <div className="absolute top-0 left-0 right-0 h-[3px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
 
           {/* MULTIPLE IMAGE UPLOAD */}
           <div>
@@ -195,7 +195,7 @@ const JualBarang = () => {
                 {formData.images.length < 5 && (
                   <button type="button" onClick={() => fileInputRef.current?.click()}
                     className="aspect-square rounded-xl border-2 border-dashed border-gray-200/60 hover:border-primary transition-all flex flex-col items-center justify-center gap-1 bg-gray-50/50 active:scale-[0.97]"
-                    onMouseEnter={e => { e.currentTarget.style.borderColor = '#486C26'; e.currentTarget.style.background = 'linear-gradient(135deg, rgba(72,108,38,0.04), rgba(255,214,0,0.03))'; }}
+                    onMouseEnter={e => { e.currentTarget.style.borderColor = '#486C26'; e.currentTarget.style.background = 'linear-gradient(135deg, rgba(72,108,38,0.04), rgba(201,164,76,0.05))'; }}
                     onMouseLeave={e => { e.currentTarget.style.borderColor = ''; e.currentTarget.style.background = ''; }}>
                     <i className="fa-solid fa-plus text-gray-300 text-lg"></i>
                     <span className="text-[10px] text-gray-400 font-medium">Tambah</span>
@@ -212,7 +212,7 @@ const JualBarang = () => {
               className={`border-2 border-dashed rounded-2xl p-6 md:p-8 text-center transition-all cursor-pointer ${
                 isDragging ? 'scale-[1.01]' : 'border-gray-200/60 hover:border-gray-300 bg-gray-50/50'
               } ${formData.images.length > 0 ? 'hidden' : ''}`}
-              style={isDragging ? { borderColor: '#486C26', background: 'linear-gradient(135deg, rgba(72,108,38,0.04), rgba(255,214,0,0.03))' } : {}}>
+              style={isDragging ? { borderColor: '#486C26', background: 'linear-gradient(135deg, rgba(72,108,38,0.04), rgba(201,164,76,0.05))' } : {}}>
               <div className="w-12 h-12 bg-gray-100/80 rounded-xl flex items-center justify-center mx-auto mb-3">
                 <i className="fa-solid fa-cloud-arrow-up text-gray-400 text-lg"></i>
               </div>
@@ -266,7 +266,7 @@ const JualBarang = () => {
           <button type="submit" disabled={uploading}
             className="w-full text-white py-3.5 md:py-4 rounded-2xl font-bold text-sm md:text-base transition-all duration-300 flex items-center justify-center gap-2.5 active:scale-[0.98] disabled:opacity-60"
             style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 8px 25px -5px rgba(22,33,15,0.5)' }}
-            onMouseEnter={e => { if (!uploading) { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 12px 35px -5px rgba(72,108,38,0.5), 0 0 20px rgba(255,214,0,0.1)'; }}}
+            onMouseEnter={e => { if (!uploading) { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 12px 35px -5px rgba(72,108,38,0.5), 0 0 20px rgba(201,164,76,0.15)'; }}}
             onMouseLeave={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #16210F, #2D4A1A)'; e.currentTarget.style.boxShadow = '0 8px 25px -5px rgba(22,33,15,0.5)'; }}>
             {uploading ? (
               <>

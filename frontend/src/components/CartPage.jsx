@@ -71,7 +71,7 @@ const CartPage = () => {
 
         {cartItems.length === 0 ? (
           <div className="text-center py-24 bg-white rounded-3xl border border-gray-100/80 shadow-soft animate-fade-up">
-            <div className="w-24 h-24 rounded-full flex items-center justify-center mx-auto mb-6 animate-float" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.06), rgba(255,214,0,0.04))' }}>
+            <div className="w-24 h-24 rounded-full flex items-center justify-center mx-auto mb-6 animate-float" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.06), rgba(201,164,76,0.06))' }}>
               <i className="fa-solid fa-bag-shopping text-3xl text-gray-300"></i>
             </div>
             <h3 className="text-xl font-extrabold text-ink mb-2">Keranjang Kosong</h3>
@@ -88,7 +88,7 @@ const CartPage = () => {
                 const p = item.product;
                 return (
                   <div key={item.product_id} className="bg-white rounded-2xl p-4 md:p-5 border border-gray-100/80 shadow-soft flex gap-4 animate-slide-up relative overflow-hidden">
-                    <div className="absolute top-0 left-0 bottom-0 w-[3px] rounded-full" style={{ background: 'linear-gradient(180deg, #486C26, #FFD600)' }}></div>
+                    <div className="absolute top-0 left-0 bottom-0 w-[3px] rounded-full" style={{ background: 'linear-gradient(180deg, #486C26, #C9A44C)' }}></div>
                     <div className="w-24 h-24 md:w-28 md:h-28 rounded-xl bg-gray-50 overflow-hidden flex-shrink-0 ml-1">
                       <img
                         src={p.images?.[0] || 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=200&auto=format&fit=crop'}
@@ -104,13 +104,13 @@ const CartPage = () => {
                           </Link>
                           <p className="text-xs text-gray-400 mt-0.5 font-medium">{p.category}</p>
                         </div>
-                        <p className="font-extrabold text-ink whitespace-nowrap gradient-text">
+                        <p className="font-extrabold text-ink whitespace-nowrap gradient-text price-num">
                           Rp {((p.price || 0) * item.qty).toLocaleString('id-ID')}
                         </p>
                       </div>
 
                       <div className="flex items-center justify-between mt-4">
-                        <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.06), rgba(255,214,0,0.04))' }}>
+                        <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.06), rgba(201,164,76,0.06))' }}>
                           <button
                             onClick={() => updateCartQty(item.product_id, item.qty - 1)}
                             className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm transition-all text-gray-500"
@@ -141,13 +141,13 @@ const CartPage = () => {
 
             <div className="lg:col-span-1">
               <div className="bg-white rounded-2xl p-6 border border-gray-100/80 shadow-soft sticky top-28 animate-fade-up relative overflow-hidden">
-                <div className="absolute top-0 left-0 right-0 h-[3px]" style={{ background: 'linear-gradient(90deg, #486C26, #FFD600, #486C26)' }}></div>
+                <div className="absolute top-0 left-0 right-0 h-[3px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
                 <h3 className="font-extrabold text-lg text-ink mb-5 tracking-tight">Ringkasan</h3>
 
                 <div className="space-y-3 text-sm mb-5 pb-5 border-b border-gray-100/80">
                   <div className="flex justify-between text-gray-500">
                     <span>Subtotal</span>
-                    <span className="font-bold text-ink">Rp {total.toLocaleString('id-ID')}</span>
+                    <span className="font-bold text-ink price-num">Rp {total.toLocaleString('id-ID')}</span>
                   </div>
                   <div className="flex justify-between text-gray-500">
                     <span>Jumlah Barang</span>
@@ -157,7 +157,7 @@ const CartPage = () => {
 
                 <div className="flex justify-between items-center mb-6">
                   <span className="font-bold text-ink">Total</span>
-                  <span className="text-xl font-extrabold gradient-text">Rp {total.toLocaleString('id-ID')}</span>
+                  <span className="text-xl font-extrabold gradient-text price-num">Rp {total.toLocaleString('id-ID')}</span>
                 </div>
 
                 {!showCheckout ? (
@@ -165,7 +165,7 @@ const CartPage = () => {
                     onClick={() => setShowCheckout(true)}
                     className="w-full text-white py-3.5 rounded-2xl font-bold transition-all duration-300"
                     style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 8px 25px -5px rgba(22,33,15,0.5)' }}
-                    onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 12px 35px -5px rgba(72,108,38,0.5), 0 0 20px rgba(255,214,0,0.1)'; }}
+                    onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 12px 35px -5px rgba(72,108,38,0.5), 0 0 20px rgba(201,164,76,0.15)'; }}
                     onMouseLeave={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #16210F, #2D4A1A)'; e.currentTarget.style.boxShadow = '0 8px 25px -5px rgba(22,33,15,0.5)'; }}>
                     <i className="fa-solid fa-truck mr-2"></i>
                     Checkout

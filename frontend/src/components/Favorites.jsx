@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import ProductCard from './ProductCard';
+import Reveal from './ui/Reveal';
 
 const Favorites = () => {
   const { currentUser, products, addToCart, showToast } = useApp();
@@ -36,17 +37,17 @@ const Favorites = () => {
             Favorit
           </h1>
           <p className="text-gray-400 text-sm mt-2 font-medium flex items-center gap-2 ml-[52px]">
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'linear-gradient(135deg, #486C26, #FFD600)' }}></span>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'linear-gradient(135deg, #486C26, #C9A44C)' }}></span>
             {favoriteProducts.length} barang
           </p>
         </div>
 
         {favoriteProducts.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-5">
-            {favoriteProducts.map(p => (
-              <div key={p.id} className="animate-fade-up">
+            {favoriteProducts.map((p, i) => (
+              <Reveal key={p.id} delay={Math.min(i, 8) * 60}>
                 <ProductCard product={p} onAdd={addToCart} />
-              </div>
+              </Reveal>
             ))}
           </div>
         ) : (

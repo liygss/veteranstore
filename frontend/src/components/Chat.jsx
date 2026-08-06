@@ -53,7 +53,7 @@ const Chat = () => {
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-100/80 shadow-soft overflow-hidden">
-          <div className="flex items-center gap-3 p-4 border-b border-gray-100/80 relative overflow-hidden" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.04), rgba(255,214,0,0.03))' }}>
+          <div className="flex items-center gap-3 p-4 border-b border-gray-100/80 relative overflow-hidden" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.05), rgba(201,164,76,0.05))' }}>
             <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-extrabold text-sm flex-shrink-0 shadow-sm relative"
               style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)' }}>
               VS
@@ -108,7 +108,7 @@ const Chat = () => {
                 onClick={handleSend}
                 className="w-11 h-11 text-white rounded-2xl hover:opacity-90 transition-all flex items-center justify-center flex-shrink-0 active:scale-95"
                 style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 4px 15px -3px rgba(22,33,15,0.4)' }}
-                onMouseEnter={e => e.currentTarget.style.boxShadow = '0 6px 20px -3px rgba(72,108,38,0.4), 0 0 15px rgba(255,214,0,0.1)'}
+                onMouseEnter={e => e.currentTarget.style.boxShadow = '0 6px 20px -3px rgba(72,108,38,0.4), 0 0 15px rgba(201,164,76,0.15)'}
                 onMouseLeave={e => e.currentTarget.style.boxShadow = '0 4px 15px -3px rgba(22,33,15,0.4)'}>
                 <i className="fa-solid fa-paper-plane"></i>
               </button>

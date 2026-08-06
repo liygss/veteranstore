@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import api from '../api/axios';
+import Reveal from './ui/Reveal';
 
 const Orders = () => {
   const { currentUser, orders, fetchMyOrders, showToast } = useApp();
@@ -52,7 +53,7 @@ const Orders = () => {
         <div className="mb-8">
           <h1 className="text-3xl font-extrabold text-ink tracking-tight">Pesanan</h1>
           <p className="text-gray-400 text-sm mt-1 font-medium flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'linear-gradient(135deg, #486C26, #FFD600)' }}></span>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'linear-gradient(135deg, #486C26, #C9A44C)' }}></span>
             {orders.length} pesanan
           </p>
         </div>
@@ -62,13 +63,14 @@ const Orders = () => {
             {orders.map(order => {
               const cfg = statusConfig[order.status] || statusConfig.pending;
               return (
-                <div key={order.id} className="bg-white rounded-2xl p-5 border border-gray-100/80 shadow-soft animate-fade-up relative overflow-hidden">
+                <Reveal key={order.id}>
+                  <div className="bg-white rounded-2xl p-5 border border-gray-100/80 shadow-soft relative overflow-hidden">
                   <div className="absolute top-0 left-0 bottom-0 w-[3px]" style={{
                     background: order.status === 'delivered' ? 'linear-gradient(180deg, #22C55E, #16A34A)' :
                       order.status === 'shipped' ? 'linear-gradient(180deg, #A855F7, #7C3AED)' :
                       order.status === 'processed' ? 'linear-gradient(180deg, #3B82F6, #2563EB)' :
                       order.status === 'cancelled' ? 'linear-gradient(180deg, #EF4444, #DC2626)' :
-                      'linear-gradient(180deg, #FFD600, #FFC107)'
+                      'linear-gradient(180deg, #C9A44C, #B08D3E)'
                   }}></div>
                   <div className="flex items-center justify-between mb-3 ml-2">
                     <span className="text-xs text-gray-400 font-medium">#{order.id?.slice(0, 8)}</span>
@@ -86,7 +88,7 @@ const Orders = () => {
                         {order.items?.length || 0} item
                       </p>
                     </div>
-                    <p className="font-extrabold gradient-text">
+                    <p className="font-extrabold gradient-text price-num">
                       Rp {order.total?.toLocaleString('id-ID')}
                     </p>
                   </div>
@@ -98,13 +100,14 @@ const Orders = () => {
                       </button>
                     )}
                   </div>
-                </div>
+                  </div>
+                </Reveal>
               );
             })}
           </div>
         ) : (
           <div className="text-center py-24 bg-white rounded-3xl border border-gray-100/80 shadow-soft">
-            <div className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-5 animate-float" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.06), rgba(255,214,0,0.04))' }}>
+            <div className="w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-5 animate-float" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.06), rgba(201,164,76,0.06))' }}>
               <i className="fa-solid fa-receipt text-3xl text-gray-300"></i>
             </div>
             <p className="text-lg font-extrabold text-ink mb-1">Belum ada pesanan</p>

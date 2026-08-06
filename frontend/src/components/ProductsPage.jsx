@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useLocation } from 'react-router-dom';
 import ProductCard from './ProductCard';
+import Reveal from './ui/Reveal';
 
 const ProductsPage = () => {
   const { products, addToCart } = useApp();
@@ -49,19 +50,19 @@ const ProductsPage = () => {
       {/* HEADER */}
       <div className="max-w-6xl mx-auto px-5 md:px-8 mb-6 md:mb-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="animate-fade-up">
+          <Reveal>
             <div className="flex items-center gap-2 text-[10px] font-bold text-primary uppercase tracking-[0.2em] mb-1">
               <i className="fa-solid fa-border-all text-[10px]"></i>
               Koleksi
             </div>
-            <h1 className="text-2xl md:text-4xl font-extrabold text-ink tracking-tight">Koleksi Barang</h1>
+            <h1 className="text-2xl md:text-4xl font-extrabold text-ink tracking-tight">Koleksi <span className="gradient-text">Barang</span></h1>
             <p className="text-gray-400 text-xs md:text-sm mt-1 font-medium flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'linear-gradient(135deg, #486C26, #C9A44C)' }}></span>
               {filtered.length} produk ditemukan
             </p>
-          </div>
+          </Reveal>
 
-          <div className="flex items-center gap-2 animate-fade-up">
+          <Reveal className="flex items-center gap-2" delay={120}>
             <div className="bg-white border border-gray-100/80 rounded-xl p-1 flex shadow-soft">
               <button onClick={() => setViewMode('grid')}
                 className={`w-8 h-8 flex items-center justify-center rounded-lg transition-all ${viewMode === 'grid' ? 'bg-ink text-white shadow-sm' : 'text-gray-400 hover:text-ink'}`}>
@@ -76,13 +77,13 @@ const ProductsPage = () => {
               className="md:hidden w-9 h-9 border border-gray-100/80 rounded-xl flex items-center justify-center text-gray-400 hover:border-primary hover:text-primary transition-all bg-white shadow-soft">
               <i className="fa-solid fa-sliders text-xs"></i>
             </button>
-          </div>
+          </Reveal>
         </div>
       </div>
 
       {/* SEARCH + FILTERS */}
       <div className="max-w-6xl mx-auto px-5 md:px-8 mb-6 md:mb-8">
-        <div className="flex flex-wrap gap-2 mb-5 animate-fade-up">
+        <Reveal className="flex flex-wrap gap-2 mb-5">
           <button
             onClick={() => setCategory('')}
             className={`px-4 py-2 rounded-full text-[11px] md:text-xs font-bold border transition-all ${
@@ -103,9 +104,9 @@ const ProductsPage = () => {
               {c}
             </button>
           ))}
-        </div>
+        </Reveal>
 
-        <div className="bg-white rounded-2xl p-3 md:p-4 shadow-soft border border-gray-100/80 flex flex-col md:flex-row gap-3 animate-fade-up">
+        <Reveal delay={100} className="bg-white rounded-2xl p-3 md:p-4 shadow-soft border border-gray-100/80 flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <input type="text" placeholder="Cari barang..."
               value={search} onChange={(e) => setSearch(e.target.value)}
@@ -131,7 +132,7 @@ const ProductsPage = () => {
               <option value="price-high">Harga ↓</option>
             </select>
           </div>
-        </div>
+        </Reveal>
       </div>
 
       {/* PRODUCTS */}
@@ -142,13 +143,13 @@ const ProductsPage = () => {
             : "space-y-3"
           }>
             {filtered.map((p, i) => (
-              <div key={p.id} className="animate-fade-up" style={{ animationDelay: `${i * 50}ms`, animationFillMode: 'both' }}>
+              <Reveal key={p.id} delay={Math.min(i, 8) * 60}>
                 <ProductCard product={p} onAdd={addToCart} view={viewMode} />
-              </div>
+              </Reveal>
             ))}
           </div>
         ) : (
-          <div className="text-center py-20 md:py-28 bg-white rounded-3xl border border-gray-100/80 shadow-sm flex flex-col items-center">
+          <Reveal className="text-center py-20 md:py-28 bg-white rounded-3xl border border-gray-100/80 shadow-sm flex flex-col items-center">
             <div className="w-16 h-16 md:w-20 md:h-20 bg-primary-light rounded-full flex items-center justify-center mb-4 md:mb-6">
               <i className="fa-solid fa-box-open text-2xl md:text-3xl text-primary/25"></i>
             </div>
@@ -160,7 +161,7 @@ const ProductsPage = () => {
                 Reset semua filter
               </button>
             )}
-          </div>
+          </Reveal>
         )}
       </div>
     </div>

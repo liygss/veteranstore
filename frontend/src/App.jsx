@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useApp } from './context/AppContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -20,28 +20,31 @@ import Chat from './components/Chat';
 
 function App() {
   const { toast } = useApp();
+  const location = useLocation();
 
   return (
     <>
       <Navbar />
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/products" element={<ProductsPage />} />
-        <Route path="/product/:id" element={<ProductDetail />} />
-        <Route path="/cart" element={<CartPage />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
-        <Route path="/seller" element={<SellerDashboard />} />
-        <Route path="/admin" element={<AdminDashboard />} />
-        <Route path="/jual" element={<JualBarang />} />
-        
-        {/* Tambahkan rute untuk menu baru di sini */}
-        <Route path="/favorites" element={<Favorites />} />
-        <Route path="/orders" element={<Orders />} />
-        <Route path="/chat" element={<Chat />} />
-        
-        <Route path="*" element={<Navigate to="/" />} />
-      </Routes>
+      <main key={location.pathname} className="page-enter">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/products" element={<ProductsPage />} />
+          <Route path="/product/:id" element={<ProductDetail />} />
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/seller" element={<SellerDashboard />} />
+          <Route path="/admin" element={<AdminDashboard />} />
+          <Route path="/jual" element={<JualBarang />} />
+          
+          {/* Tambahkan rute untuk menu baru di sini */}
+          <Route path="/favorites" element={<Favorites />} />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/chat" element={<Chat />} />
+          
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+      </main>
       <Footer />
       {toast && (
         <div className="fixed bottom-6 right-6 bg-ink text-white px-6 py-3 rounded-2xl shadow-elevated z-50 animate-fade-up font-sans font-bold">

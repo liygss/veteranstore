@@ -73,7 +73,7 @@ const SellerDashboard = () => {
         </div>
 
         <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100/80 shadow-soft mb-8 relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #FFD600, #486C26)' }}></div>
+          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
           <div className="flex items-center justify-between mb-5">
             <div>
               <h2 className="text-lg font-extrabold text-ink">Produk Saya</h2>
@@ -125,7 +125,7 @@ const SellerDashboard = () => {
         </div>
 
         <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100/80 shadow-soft relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #FFD600, #486C26, #FFD600)' }}></div>
+          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #C9A44C, #486C26, #C9A44C)' }}></div>
           <div className="mb-5">
             <h2 className="text-lg font-extrabold text-ink">Pesanan Masuk</h2>
             <p className="text-xs text-gray-400 mt-0.5">{myOrders.length} pesanan</p>
