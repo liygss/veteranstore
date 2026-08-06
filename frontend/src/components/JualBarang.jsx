@@ -24,6 +24,38 @@ const JualBarang = () => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
+  const MAX_IMAGE_DIM = 1280;
+  const IMAGE_QUALITY = 0.72;
+
+  const compressImage = (file) => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM) {
+            const scale = Math.min(MAX_IMAGE_DIM / width, MAX_IMAGE_DIM / height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', IMAGE_QUALITY));
+        };
+        img.onerror = reject;
+        img.src = reader.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  };
+
   const processFiles = (files) => {
     const imageFiles = Array.from(files).filter(f => f.type.startsWith('image/'));
     if (imageFiles.length === 0) {
@@ -36,14 +68,14 @@ const JualBarang = () => {
     }
 
     imageFiles.forEach(file => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData(prev => ({
-          ...prev,
-          images: [...prev.images, { file, preview: reader.result }]
-        }));
-      };
-      reader.readAsDataURL(file);
+      compressImage(file)
+        .then(preview => {
+          setFormData(prev => ({
+            ...prev,
+            images: [...prev.images, { file, preview }]
+          }));
+        })
+        .catch(() => showToast('Gagal memproses gambar'));
     });
   };
 
