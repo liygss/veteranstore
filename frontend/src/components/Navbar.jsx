@@ -130,14 +130,12 @@ const Navbar = () => {
                     <div className="absolute right-0 top-12 bg-white border border-gray-100/80 shadow-lift rounded-2xl w-56 py-2 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 hidden md:block">
                       <div className="px-4 py-3 border-b border-gray-50">
                         <p className="text-sm font-bold text-ink truncate">{currentUser.name}</p>
-                        <p className="text-[11px] text-gray-400 capitalize">{currentUser.role}</p>
+                        <p className="text-[11px] text-gray-400">{currentUser.role === 'admin' ? 'Admin' : 'Mahasiswa'}</p>
                       </div>
                       <div className="py-1.5">
-                        {currentUser.role === 'seller' && (
-                          <Link to="/seller" className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-primary/5 transition-all">
-                            <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center text-xs"><i className="fa-solid fa-store text-primary"></i></div>Toko Saya
-                          </Link>
-                        )}
+                        <Link to="/seller" className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-primary/5 transition-all">
+                          <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center text-xs"><i className="fa-solid fa-store text-primary"></i></div>Toko Saya
+                        </Link>
                         <Link to="/orders" className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-primary/5 transition-all">
                           <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center text-xs"><i className="fa-solid fa-clipboard-list text-primary"></i></div>Pesanan Saya
                         </Link>
@@ -252,14 +250,15 @@ const Navbar = () => {
                   <img src={currentUser.avatar || `https://ui-avatars.com/api/?name=${currentUser.name}&background=16210F&color=fff&bold=true`} alt="" className="w-9 h-9 rounded-lg object-cover border-2 border-gold/30" />
                   <div>
                     <p className="text-sm font-bold text-ink">{currentUser.name}</p>
-                    <p className="text-[10px] text-gray-400 capitalize">{currentUser.role}</p>
+                    <p className="text-[10px] text-gray-400">{currentUser.role === 'admin' ? 'Admin' : 'Mahasiswa'}</p>
                   </div>
                 </div>
-                {currentUser.role === 'seller' && (
-                  <Link to="/seller" onClick={() => setMobileMenu(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-500 hover:bg-gray-50 transition-all">
-                    <i className="fa-solid fa-store text-primary w-5"></i> Toko Saya
-                  </Link>
-                )}
+                <Link to="/seller" onClick={() => setMobileMenu(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-500 hover:bg-gray-50 transition-all">
+                  <i className="fa-solid fa-store text-primary w-5"></i> Toko Saya
+                </Link>
+                <Link to="/orders" onClick={() => setMobileMenu(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-500 hover:bg-gray-50 transition-all">
+                  <i className="fa-solid fa-clipboard-list text-primary w-5"></i> Pesanan Saya
+                </Link>
                 <button onClick={() => { logout(); navigate('/'); setMobileMenu(false); }} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-red-500 hover:bg-red-50/80 w-full text-left transition-all">
                   <i className="fa-solid fa-arrow-right-from-bracket w-5"></i> Keluar
                 </button>
@@ -287,11 +286,11 @@ const Navbar = () => {
             );
           })}
           {currentUser && (
-            <Link to={currentUser.role === 'seller' ? '/seller' : '/orders'} className="flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all relative">
+            <Link to="/seller" className="flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all relative">
               <div className="w-7 h-7 rounded-lg flex items-center justify-center">
-                <i className="fa-solid fa-user text-[13px] text-gray-400"></i>
+                <i className="fa-solid fa-store text-[13px]" style={{ color: location.pathname === '/seller' ? '#486C26' : '#9CA3AF' }}></i>
               </div>
-              <span className="text-[8px] font-bold tracking-wide text-gray-400">Akun</span>
+              <span className="text-[8px] font-bold tracking-wide" style={{ color: location.pathname === '/seller' ? '#486C26' : '#9CA3AF' }}>Toko</span>
             </Link>
           )}
         </div>

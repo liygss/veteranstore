@@ -11,6 +11,7 @@ const JualBarang = () => {
     name: '',
     description: '',
     price: '',
+    stock: '1',
     category: '',
     condition: 'Baik',
     size: '',
@@ -139,6 +140,7 @@ const JualBarang = () => {
       ...formData,
       images: formData.images.map(i => i.preview),
       price: parseInt(formData.price.replace(/[^0-9]/g, '')),
+      stock: parseInt(formData.stock, 10) || 1,
       sellerName: currentUser.name,
       sellerId: currentUser.id,
       status: 'active'
@@ -149,7 +151,7 @@ const JualBarang = () => {
 
     if (result?.success) {
       showToast('Barang berhasil diunggah! 🎉');
-      navigate('/products');
+      navigate('/seller');
     }
   };
 
@@ -277,12 +279,18 @@ const JualBarang = () => {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-[0.1em] text-gray-500 mb-2">Harga (Rp) *</label>
-            <input type="text" name="price" value={formData.price} onChange={(e) => {
-              const val = e.target.value.replace(/[^0-9]/g, '');
-              setFormData({ ...formData, price: val ? parseInt(val).toLocaleString('id-ID') : '' });
-            }} placeholder="50.000" className="input-field-alt" required />
+          <div className="grid grid-cols-3 gap-4">
+            <div className="col-span-2">
+              <label className="block text-xs font-bold uppercase tracking-[0.1em] text-gray-500 mb-2">Harga (Rp) *</label>
+              <input type="text" name="price" value={formData.price} onChange={(e) => {
+                const val = e.target.value.replace(/[^0-9]/g, '');
+                setFormData({ ...formData, price: val ? parseInt(val).toLocaleString('id-ID') : '' });
+              }} placeholder="50.000" className="input-field-alt" required />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-[0.1em] text-gray-500 mb-2">Stok *</label>
+              <input type="number" name="stock" min="1" max="999" value={formData.stock} onChange={handleChange} className="input-field-alt" required />
+            </div>
           </div>
 
           <div>

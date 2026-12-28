@@ -1,14 +1,39 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import Reveal from './ui/Reveal';
+import api from '../api/axios';
 
 const ProductDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { products, addToCart, currentUser, showToast } = useApp();
-  const product = products.find(p => p.id === id);
+  const { products, cart, addToCart, currentUser, showToast } = useApp();
+  const [fetched, setFetched] = useState({ id: null, data: null });
   const [currentImg, setCurrentImg] = useState(0);
+  const [qty, setQty] = useState(1);
+
+  // Katalog hanya berisi barang aktif. Barang yang dipesan/terjual/milik sendiri diambil langsung.
+  const fromList = products.find(p => p.id === id);
+  const inList = !!fromList;
+  const product = fromList || (fetched.id === id ? fetched.data : null);
+  const loading = !inList && fetched.id !== id;
+
+  useEffect(() => {
+    if (inList) return;
+    let cancelled = false;
+    api.get(`/products/${id}`)
+      .then(res => { if (!cancelled) setFetched({ id, data: res.data }); })
+      .catch(() => { if (!cancelled) setFetched({ id, data: null }); });
+    return () => { cancelled = true; };
+  }, [id, inList]);
+
+  if (!product && loading) {
+    return (
+      <div className="min-h-screen bg-bg-custom flex items-center justify-center pt-20 text-sm text-gray-400 font-sans">
+        Memuat barang...
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -34,8 +59,18 @@ const ProductDetail = () => {
       navigate('/login');
       return;
     }
-    addToCart(product.id);
+    addToCart(product.id, Math.min(qty, maxQty)).then(ok => { if (ok) setQty(1); });
   };
+
+  const isMine = currentUser?.id === product.seller_id;
+  const inCartQty = cart.find(i => i.product_id === product.id)?.qty || 0;
+  const stock = product.stock ?? 0;
+  const maxQty = Math.max(0, stock - inCartQty);
+  const statusNote = {
+    reserved: 'Barang ini sedang dipesan pembeli lain.',
+    sold: 'Stok barang ini sudah habis.',
+    inactive: 'Barang ini sedang disembunyikan penjual.',
+  }[product.status];
 
   const images = product.images?.length > 0 ? product.images : ['https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=600&auto=format&fit=crop'];
 
@@ -97,8 +132,13 @@ const ProductDetail = () => {
               {product.name}
             </h1>
 
-            <p className="text-3xl font-extrabold mb-6 gradient-text price-num">
+            <p className="text-3xl font-extrabold mb-2 gradient-text price-num">
               Rp {product.price?.toLocaleString('id-ID')}
+            </p>
+            <p className="text-sm text-gray-500 font-medium mb-6">
+              {product.status === 'active' && stock > 0
+                ? <>Stok: <span className="font-bold text-ink">{stock}</span>{inCartQty > 0 && <span className="text-gray-400"> &middot; {inCartQty} di keranjangmu</span>}</>
+                : <span className="text-red-500 font-bold">Stok habis</span>}
             </p>
 
             <div className="bg-white rounded-2xl p-5 border border-gray-100/80 shadow-soft mb-5 relative overflow-hidden">
@@ -123,15 +163,47 @@ const ProductDetail = () => {
               </div>
             </div>
 
-            <button
-              onClick={handleAdd}
-              className="w-full text-white py-4 rounded-2xl font-bold text-sm transition-all duration-300 flex items-center justify-center gap-3 active:scale-[0.98] group"
-              style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 8px 30px -5px rgba(22,33,15,0.5)' }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 14px 40px -5px rgba(72,108,38,0.5), 0 0 30px rgba(201,164,76,0.15)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #16210F, #2D4A1A)'; e.currentTarget.style.boxShadow = '0 8px 30px -5px rgba(22,33,15,0.5)'; e.currentTarget.style.transform = ''; }}>
-              <i className="fa-solid fa-cart-plus group-hover:scale-110 transition-transform"></i>
-              Tambah ke Keranjang
-            </button>
+            {isMine ? (
+              <Link to="/seller" className="w-full py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-3 bg-white border border-gray-200/80 text-ink hover:shadow-md transition-all">
+                <i className="fa-solid fa-store text-primary"></i>
+                Ini barangmu &middot; Kelola di Toko Saya
+              </Link>
+            ) : statusNote ? (
+              <div className="w-full py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-3 bg-gray-100/80 text-gray-500">
+                <i className="fa-solid fa-lock"></i>
+                {statusNote}
+              </div>
+            ) : maxQty === 0 ? (
+              <Link to="/cart" className="w-full py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-3 bg-white border border-primary/30 text-primary hover:shadow-md transition-all">
+                <i className="fa-solid fa-bag-shopping"></i>
+                Semua stok sudah di keranjangmu &middot; Lihat Keranjang
+              </Link>
+            ) : (
+              <div className="flex gap-3">
+              {maxQty > 1 && (
+                <div className="flex items-center gap-1.5 rounded-2xl p-1.5 bg-white border border-gray-100/80 shadow-soft">
+                  <button onClick={() => setQty(q => Math.max(1, q - 1))} disabled={qty <= 1}
+                    className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-gray-50 text-gray-500 disabled:opacity-30">
+                    <i className="fa-solid fa-minus text-xs"></i>
+                  </button>
+                  <span className="w-8 text-center font-bold text-ink">{Math.min(qty, maxQty)}</span>
+                  <button onClick={() => setQty(q => Math.min(maxQty, q + 1))} disabled={qty >= maxQty}
+                    className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-gray-50 text-gray-500 disabled:opacity-30">
+                    <i className="fa-solid fa-plus text-xs"></i>
+                  </button>
+                </div>
+              )}
+              <button
+                onClick={handleAdd}
+                className="flex-1 text-white py-4 rounded-2xl font-bold text-sm transition-all duration-300 flex items-center justify-center gap-3 active:scale-[0.98] group"
+                style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 8px 30px -5px rgba(22,33,15,0.5)' }}
+                onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 14px 40px -5px rgba(72,108,38,0.5), 0 0 30px rgba(201,164,76,0.15)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
+                onMouseLeave={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #16210F, #2D4A1A)'; e.currentTarget.style.boxShadow = '0 8px 30px -5px rgba(22,33,15,0.5)'; e.currentTarget.style.transform = ''; }}>
+                <i className="fa-solid fa-cart-plus group-hover:scale-110 transition-transform"></i>
+                Tambah ke Keranjang
+              </button>
+              </div>
+            )}
           </Reveal>
         </div>
       </div>

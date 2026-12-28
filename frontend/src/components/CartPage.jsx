@@ -3,23 +3,50 @@ import { useApp } from '../context/AppContext';
 import { Link, useNavigate } from 'react-router-dom';
 
 const CartPage = () => {
-  const { cart, products, removeFromCart, updateCartQty, clearCart, placeOrder, currentUser, showToast } = useApp();
+  const { cart, removeFromCart, updateCartQty, clearCart, placeOrder, currentUser, showToast } = useApp();
   const navigate = useNavigate();
   const [address, setAddress] = useState('');
   const [showCheckout, setShowCheckout] = useState(false);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
 
-  const cartItems = cart.map(item => {
-    const p = products.find(pr => pr.id === item.product_id);
-    return { ...item, product: p };
-  }).filter(item => item.product);
+  // Data produk ikut dikirim dari GET /cart, jadi barang yang sudah dipesan orang lain tetap terlihat
+  const cartItems = cart.filter(item => item.product);
+  const isAvailable = (item) => item.product.status === 'active' && item.product.stock >= item.qty;
+  const availableItems = cartItems.filter(isAvailable);
+  const unavailableCount = cartItems.length - availableItems.length;
 
-  const total = cartItems.reduce((sum, i) => sum + (i.product?.price || 0) * i.qty, 0);
+  // Satu checkout = satu pesanan per penjual
+  const sellerGroups = [];
+  for (const item of cartItems) {
+    const sellerId = item.product.seller_id;
+    let group = sellerGroups.find(g => g.sellerId === sellerId);
+    if (!group) {
+      group = { sellerId, sellerName: item.product.seller_name || 'Mahasiswa UPN', items: [] };
+      sellerGroups.push(group);
+    }
+    group.items.push(item);
+  }
+  const sellerCount = new Set(availableItems.map(i => i.product.seller_id)).size;
+
+  const total = availableItems.reduce((sum, i) => sum + (i.product.price || 0) * i.qty, 0);
   const totalQty = cartItems.reduce((sum, i) => sum + i.qty, 0);
 
+  // Barang habis dihapus; barang yang stoknya berkurang jumlahnya disesuaikan
+  const fixUnavailable = async () => {
+    for (const item of cartItems.filter(i => !isAvailable(i))) {
+      const { status, stock } = item.product;
+      if (status === 'active' && stock > 0) await updateCartQty(item.product_id, stock);
+      else await removeFromCart(item.product_id);
+    }
+  };
+
   const handleCheckout = async () => {
+    if (unavailableCount > 0) {
+      showToast('Sesuaikan dulu barang yang stoknya habis atau kurang.');
+      return;
+    }
     if (!address.trim()) {
-      showToast('Mohon isi alamat pengiriman.');
+      showToast('Isi alamat / titik COD dan kontak yang bisa dihubungi.');
       return;
     }
     setCheckoutLoading(true);
@@ -83,60 +110,87 @@ const CartPage = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            <div className="lg:col-span-2 space-y-3">
-              {cartItems.map((item) => {
-                const p = item.product;
-                return (
-                  <div key={item.product_id} className="bg-white rounded-2xl p-4 md:p-5 border border-gray-100/80 shadow-soft flex gap-4 animate-slide-up relative overflow-hidden">
-                    <div className="absolute top-0 left-0 bottom-0 w-[3px] rounded-full" style={{ background: 'linear-gradient(180deg, #486C26, #C9A44C)' }}></div>
-                    <div className="w-24 h-24 md:w-28 md:h-28 rounded-xl bg-gray-50 overflow-hidden flex-shrink-0 ml-1">
-                      <img
-                        src={p.images?.[0] || 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=200&auto=format&fit=crop'}
-                        alt={p.name}
-                        className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
-                      />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <Link to={`/product/${p.id}`} className="font-bold text-ink hover:text-primary transition-colors line-clamp-1">
-                            {p.name}
-                          </Link>
-                          <p className="text-xs text-gray-400 mt-0.5 font-medium">{p.category}</p>
-                        </div>
-                        <p className="font-extrabold text-ink whitespace-nowrap gradient-text price-num">
-                          Rp {((p.price || 0) * item.qty).toLocaleString('id-ID')}
-                        </p>
-                      </div>
+            <div className="lg:col-span-2 space-y-6">
+              {unavailableCount > 0 && (
+                <div className="flex items-center justify-between gap-3 bg-red-50/80 border border-red-100 rounded-2xl px-4 py-3 text-sm">
+                  <span className="text-red-600 font-semibold">
+                    <i className="fa-solid fa-triangle-exclamation mr-2"></i>
+                    {unavailableCount} barang stoknya habis atau kurang dari jumlah di keranjang.
+                  </span>
+                  <button onClick={fixUnavailable} className="text-red-600 font-bold hover:underline whitespace-nowrap">Sesuaikan</button>
+                </div>
+              )}
 
-                      <div className="flex items-center justify-between mt-4">
-                        <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.06), rgba(201,164,76,0.06))' }}>
-                          <button
-                            onClick={() => updateCartQty(item.product_id, item.qty - 1)}
-                            className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm transition-all text-gray-500"
-                          >
-                            <i className="fa-solid fa-minus text-xs"></i>
-                          </button>
-                          <span className="w-10 text-center font-bold text-sm text-ink">{item.qty}</span>
-                          <button
-                            onClick={() => updateCartQty(item.product_id, item.qty + 1)}
-                            className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm transition-all text-gray-500"
-                          >
-                            <i className="fa-solid fa-plus text-xs"></i>
-                          </button>
+              {sellerGroups.map(group => (
+                <div key={group.sellerId || 'unknown'} className="space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-[0.1em] text-gray-400 flex items-center gap-2">
+                    <i className="fa-solid fa-store text-primary/60"></i> {group.sellerName}
+                  </p>
+                  {group.items.map((item) => {
+                    const p = item.product;
+                    const available = isAvailable(item);
+                    return (
+                      <div key={item.product_id} className={`bg-white rounded-2xl p-4 md:p-5 border border-gray-100/80 shadow-soft flex gap-4 animate-slide-up relative overflow-hidden ${available ? '' : 'opacity-60'}`}>
+                        <div className="absolute top-0 left-0 bottom-0 w-[3px] rounded-full" style={{ background: 'linear-gradient(180deg, #486C26, #C9A44C)' }}></div>
+                        <div className="w-24 h-24 md:w-28 md:h-28 rounded-xl bg-gray-50 overflow-hidden flex-shrink-0 ml-1">
+                          <img
+                            src={p.images?.[0] || 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=200&auto=format&fit=crop'}
+                            alt={p.name}
+                            className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
+                          />
                         </div>
+                        <div className="flex-1 min-w-0 flex flex-col">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <Link to={`/product/${p.id}`} className="font-bold text-ink hover:text-primary transition-colors line-clamp-1">
+                                {p.name}
+                              </Link>
+                              <p className="text-xs text-gray-400 mt-0.5 font-medium">{p.category} &middot; {p.condition || 'Baik'}</p>
+                            </div>
+                            <p className="font-extrabold text-ink whitespace-nowrap gradient-text price-num">
+                              Rp {((p.price || 0) * item.qty).toLocaleString('id-ID')}
+                            </p>
+                          </div>
 
-                        <button
-                          onClick={() => removeFromCart(item.product_id)}
-                          className="text-gray-300 hover:text-red-500 transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-red-50/80"
-                        >
-                          <i className="fa-solid fa-trash-can text-sm"></i>
-                        </button>
+                          <div className="flex items-center justify-between mt-auto pt-3">
+                            {p.status === 'active' && p.stock > 0 ? (
+                              <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-1.5 rounded-xl p-1" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.06), rgba(201,164,76,0.06))' }}>
+                                  <button
+                                    onClick={() => updateCartQty(item.product_id, item.qty - 1)}
+                                    className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm transition-all text-gray-500"
+                                  >
+                                    <i className="fa-solid fa-minus text-xs"></i>
+                                  </button>
+                                  <span className="w-8 text-center font-bold text-sm text-ink">{item.qty}</span>
+                                  <button
+                                    onClick={() => updateCartQty(item.product_id, item.qty + 1)}
+                                    disabled={item.qty >= p.stock}
+                                    className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm transition-all text-gray-500 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:shadow-none"
+                                  >
+                                    <i className="fa-solid fa-plus text-xs"></i>
+                                  </button>
+                                </div>
+                                <span className={`text-[11px] font-medium ${available ? 'text-gray-400' : 'text-red-500'}`}>
+                                  {available ? `Stok ${p.stock}` : `Stok tersisa ${p.stock}`}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="badge-red text-[10px]">{p.status === 'inactive' ? 'Tidak tersedia' : 'Stok habis'}</span>
+                            )}
+                            <button
+                              onClick={() => removeFromCart(item.product_id)}
+                              className="text-gray-300 hover:text-red-500 transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-red-50/80"
+                            >
+                              <i className="fa-solid fa-trash-can text-sm"></i>
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              ))}
             </div>
 
             <div className="lg:col-span-1">
@@ -151,8 +205,14 @@ const CartPage = () => {
                   </div>
                   <div className="flex justify-between text-gray-500">
                     <span>Jumlah Barang</span>
-                    <span className="font-bold text-ink">{totalQty} item</span>
+                    <span className="font-bold text-ink">{availableItems.reduce((n, i) => n + i.qty, 0)} item</span>
                   </div>
+                  {sellerCount > 1 && (
+                    <p className="text-xs text-gray-400 pt-1">
+                      <i className="fa-solid fa-circle-info mr-1.5 text-gold-dark/70"></i>
+                      Pesanan akan dibagi ke {sellerCount} penjual. Tiap penjual memproses pesanannya sendiri.
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex justify-between items-center mb-6">
@@ -163,7 +223,8 @@ const CartPage = () => {
                 {!showCheckout ? (
                   <button
                     onClick={() => setShowCheckout(true)}
-                    className="w-full text-white py-3.5 rounded-2xl font-bold transition-all duration-300"
+                    disabled={availableItems.length === 0 || unavailableCount > 0}
+                    className="w-full text-white py-3.5 rounded-2xl font-bold transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 8px 25px -5px rgba(22,33,15,0.5)' }}
                     onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 12px 35px -5px rgba(72,108,38,0.5), 0 0 20px rgba(201,164,76,0.15)'; }}
                     onMouseLeave={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #16210F, #2D4A1A)'; e.currentTarget.style.boxShadow = '0 8px 25px -5px rgba(22,33,15,0.5)'; }}>
@@ -173,7 +234,7 @@ const CartPage = () => {
                 ) : (
                   <div className="space-y-3 animate-fade-up">
                     <textarea
-                      placeholder="Masukkan alamat pengiriman & kontak..."
+                      placeholder={'Alamat kos / titik COD di kampus\nNo. WA yang bisa dihubungi penjual'}
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       rows={3}

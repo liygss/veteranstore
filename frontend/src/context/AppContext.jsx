@@ -10,7 +10,6 @@ export const AppProvider = ({ children }) => {
     return saved ? JSON.parse(saved) : null;
   });
   const [products, setProducts] = useState([]);
-  const [orders, setOrders] = useState([]);
   const [cart, setCart] = useState([]);
   const [toast, setToast] = useState(null);
   const [users, setUsers] = useState([]);
@@ -71,19 +70,31 @@ export const AppProvider = ({ children }) => {
     return () => subscription.unsubscribe();
   }, []);
 
+  const refreshProducts = async () => {
+    try {
+      const res = await api.get('/products');
+      setProducts(res.data);
+    } catch (err) { console.error(err); }
+  };
+
+  const refreshCart = async () => {
+    try {
+      const res = await api.get('/cart');
+      setCart(res.data);
+    } catch (err) { console.error(err); }
+  };
+
   // Fetch products on load
   useEffect(() => {
     api.get('/products').then(res => setProducts(res.data)).catch(console.error);
   }, []);
 
-  // Fetch cart if user logged in
+  // Fetch cart if user logged in (dikosongkan saat logout)
+  const userId = currentUser?.id;
   useEffect(() => {
-    if (currentUser) {
-      api.get(`/cart/${currentUser.id}`).then(res => setCart(res.data)).catch(console.error);
-    } else {
-      setCart([]);
-    }
-  }, [currentUser]);
+    if (!userId) return;
+    api.get('/cart').then(res => setCart(res.data)).catch(console.error);
+  }, [userId]);
 
   const login = async (email, password) => {
     try {
@@ -113,9 +124,9 @@ export const AppProvider = ({ children }) => {
     return { success: true };
   };
 
-  const register = async (name, email, password, role = 'customer') => {
+  const register = async (name, email, password) => {
     try {
-      const res = await api.post('/auth/register', { name, email, password, role });
+      const res = await api.post('/auth/register', { name, email, password });
       localStorage.setItem('token', res.data.token);
       localStorage.setItem('user', JSON.stringify(res.data.user));
       setCurrentUser(res.data.user);
@@ -138,38 +149,40 @@ export const AppProvider = ({ children }) => {
   const addToCart = async (productId, qty = 1) => {
     if (!currentUser) { showToast('Login dulu!'); return false; }
     try {
-      await api.post('/cart', { userId: currentUser.id, productId, qty });
-      const res = await api.get(`/cart/${currentUser.id}`);
-      setCart(res.data);
-      showToast('Ditambahkan ke keranjang!');
+      await api.post('/cart', { productId, qty });
+      await refreshCart();
+      showToast(qty > 1 ? `${qty} barang ditambahkan ke keranjang!` : 'Ditambahkan ke keranjang!');
       return true;
     } catch (err) {
-      showToast('Gagal menambahkan');
+      showToast(err.response?.data?.message || 'Gagal menambahkan');
       return false;
+    }
+  };
+
+  const updateCartQty = async (productId, qty) => {
+    if (qty < 1) return removeFromCart(productId);
+    const previous = cart;
+    setCart(prev => prev.map(i => (i.product_id === productId ? { ...i, qty } : i)));
+    try {
+      await api.put(`/cart/${productId}`, { qty });
+    } catch (err) {
+      setCart(previous);
+      showToast(err.response?.data?.message || 'Gagal mengubah jumlah');
     }
   };
 
   const removeFromCart = async (productId) => {
     try {
-      await api.delete(`/cart?userId=${currentUser.id}&productId=${productId}`);
-      const res = await api.get(`/cart/${currentUser.id}`);
-      setCart(res.data);
-    } catch (err) { console.error(err); }
-  };
-
-  const updateCartQty = async (productId, qty) => {
-    if (qty <= 0) { removeFromCart(productId); return; }
-    try {
-      await api.delete(`/cart?userId=${currentUser.id}&productId=${productId}`);
-      await api.post('/cart', { userId: currentUser.id, productId, qty });
-      const res = await api.get(`/cart/${currentUser.id}`);
-      setCart(res.data);
-    } catch (err) { console.error(err); }
+      await api.delete(`/cart/${productId}`);
+      setCart(prev => prev.filter(i => i.product_id !== productId));
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Gagal menghapus barang');
+    }
   };
 
   const clearCart = async () => {
     try {
-      await api.delete(`/cart/clear/${currentUser.id}`);
+      await api.delete('/cart');
       setCart([]);
     } catch (err) { console.error(err); }
   };
@@ -178,7 +191,7 @@ export const AppProvider = ({ children }) => {
     try {
       const res = await api.post('/products', productData);
       setProducts(prevProducts => [res.data, ...prevProducts]);
-      return { success: true };
+      return { success: true, product: res.data };
     } catch (err) {
       console.error("Gagal mengunggah barang:", err);
       showToast(err.response?.data?.message || 'Gagal mengunggah barang ke server.');
@@ -186,63 +199,57 @@ export const AppProvider = ({ children }) => {
     }
   };
 
-  const deleteProduct = async (productId) => {
-    if (!window.confirm('Yakin ingin menghapus barang ini?')) return;
+  // Ubah sebagian data barang sendiri, mis. { status: 'inactive' }
+  const updateProduct = async (productId, changes) => {
     try {
-      await api.delete(`/products/${productId}`);
-      setProducts(prevProducts => prevProducts.filter(p => p.id !== productId));
-      showToast('Barang berhasil dihapus!');
+      const res = await api.put(`/products/${productId}`, changes);
+      await refreshProducts();
+      return { success: true, product: res.data };
     } catch (err) {
-      console.error("Gagal menghapus barang:", err);
-      showToast(err.response?.data?.message || 'Gagal menghapus barang.');
-    }
-  };
-
-  const placeOrder = async (shippingAddress) => {
-    if (!currentUser || cart.length === 0) return { success: false };
-    const items = cart.map(item => {
-      const p = products.find(pr => pr.id === item.product_id);
-      return { productId: item.product_id, qty: item.qty, name: p?.name, price: p?.price };
-    });
-    const total = items.reduce((s, i) => s + (i.price || 0) * i.qty, 0);
-    try {
-      await api.post('/orders', { userId: currentUser.id, items, total, shippingAddress });
-      await clearCart();
-      showToast('Pesanan berhasil!');
-      return { success: true };
-    } catch (err) {
-      showToast('Gagal membuat pesanan');
+      showToast(err.response?.data?.message || 'Gagal memperbarui barang.');
       return { success: false };
     }
   };
 
-  const updateOrderStatus = async (orderId, status) => {
+  const deleteProduct = async (productId) => {
+    if (!window.confirm('Yakin ingin menghapus barang ini?')) return false;
     try {
-      await api.put(`/orders/${orderId}/status`, { status });
-      showToast(`Status diubah ke ${status}`);
-      await fetchOrders();
-    } catch (err) { console.error(err); }
+      await api.delete(`/products/${productId}`);
+      setProducts(prevProducts => prevProducts.filter(p => p.id !== productId));
+      showToast('Barang berhasil dihapus!');
+      return true;
+    } catch (err) {
+      console.error("Gagal menghapus barang:", err);
+      showToast(err.response?.data?.message || 'Gagal menghapus barang.');
+      return false;
+    }
   };
 
-  const fetchOrders = async () => {
+  // Checkout seluruh isi keranjang; server memecah per penjual & menghitung total
+  const placeOrder = async (shippingAddress) => {
+    if (!currentUser || cart.length === 0) return { success: false };
     try {
-      const res = await api.get('/orders/all');
-      setOrders(res.data);
-    } catch (err) { console.error(err); }
+      const res = await api.post('/orders', { shippingAddress });
+      await Promise.all([refreshCart(), refreshProducts()]);
+      showToast(res.data.message || 'Pesanan berhasil!');
+      return { success: true };
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Gagal membuat pesanan');
+      await refreshCart();
+      return { success: false };
+    }
   };
 
-  const fetchMyOrders = async () => {
+  // Jalankan aksi pesanan: accept | reject | ship | cancel | complete
+  const orderAction = async (orderId, action) => {
     try {
-      const res = await api.get('/orders/my');
-      setOrders(res.data);
-    } catch (err) { console.error(err); }
-  };
-
-  const fetchSellerOrders = async () => {
-    try {
-      const res = await api.get('/orders/seller');
-      setOrders(res.data);
-    } catch (err) { console.error(err); }
+      await api.put(`/orders/${orderId}/action`, { action });
+      refreshProducts();
+      return true;
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Gagal memperbarui pesanan');
+      return false;
+    }
   };
 
   const fetchUsers = async () => {
@@ -257,12 +264,10 @@ export const AppProvider = ({ children }) => {
     setCurrentUser,
     products,
     setProducts,
+    refreshProducts,
     cart,
-    setCart,
-    orders,
-    setOrders,
+    refreshCart,
     users,
-    setUsers,
     login,
     loginWithGoogle,
     register,
@@ -272,12 +277,10 @@ export const AppProvider = ({ children }) => {
     updateCartQty,
     clearCart,
     addProduct,
+    updateProduct,
     deleteProduct,
     placeOrder,
-    updateOrderStatus,
-    fetchOrders,
-    fetchMyOrders,
-    fetchSellerOrders,
+    orderAction,
     fetchUsers,
     showToast,
     toast

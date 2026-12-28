@@ -1,62 +1,129 @@
 import React, { useState, useEffect } from 'react';
-import { useApp } from '../context/AppContext';
 import { Link } from 'react-router-dom';
+import { useApp } from '../context/AppContext';
+import api from '../api/axios';
+import OrderCard from './OrderCard';
+import OrderTabs from './OrderTabs';
+import { ORDER_TABS } from './orderConfig';
 
+const PRODUCT_STATUS = {
+  active:   { label: 'Tampil',        badge: 'badge-green' },
+  reserved: { label: 'Dipesan',       badge: 'badge-yellow' }, // data lama sebelum ada stok
+  sold:     { label: 'Habis',         badge: 'badge-red' },
+  inactive: { label: 'Disembunyikan', badge: 'badge-gray' },
+};
+
+// Ubah stok langsung dari daftar; disimpan saat Enter / keluar dari kolom
+const StockEditor = ({ product, onSave }) => {
+  const [value, setValue] = useState(String(product.stock ?? 0));
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    const stock = parseInt(value, 10);
+    if (!Number.isInteger(stock) || stock < 0 || stock === product.stock) {
+      setValue(String(product.stock ?? 0));
+      return;
+    }
+    setSaving(true);
+    const ok = await onSave(product, stock);
+    setSaving(false);
+    if (!ok) setValue(String(product.stock ?? 0));
+  };
+
+  return (
+    <label className="flex items-center gap-1.5 text-xs text-gray-400" title="Ubah stok">
+      Stok
+      <input type="number" min="0" max="999" value={value} disabled={saving}
+        onChange={e => setValue(e.target.value)}
+        onBlur={save}
+        onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()}
+        className="w-16 bg-white border border-gray-200/80 rounded-lg px-2 py-1 text-sm font-bold text-ink outline-none focus:border-primary disabled:opacity-50" />
+    </label>
+  );
+};
+
+// Toko Saya: setiap mahasiswa bisa berjualan dari akun yang sama dengan akun belanjanya
 const SellerDashboard = () => {
-  const { currentUser, products, addProduct, deleteProduct, orders, fetchSellerOrders, showToast } = useApp();
-  const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({ name: '', description: '', price: '', category: '', condition: 'Good', size: 'M', images: [''] });
+  const { currentUser, updateProduct, deleteProduct } = useApp();
+  const [myProducts, setMyProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState('active');
+
+  const [reloadKey, setReloadKey] = useState(0);
+  const load = () => setReloadKey(k => k + 1);
+  const userId = currentUser?.id;
 
   useEffect(() => {
-    if (currentUser?.role === 'seller' || currentUser?.role === 'admin') fetchSellerOrders();
-  }, [currentUser]);
+    if (!userId) return;
+    let cancelled = false;
+    Promise.all([api.get('/products/mine'), api.get('/orders/seller')])
+      .then(([p, o]) => {
+        if (cancelled) return;
+        setMyProducts(p.data);
+        setOrders(o.data);
+      })
+      .catch(console.error)
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [userId, reloadKey]);
 
-  const myProducts = products.filter(p => p.seller_id === currentUser?.id);
-  const myOrders = orders.filter(o => o.items?.some?.(i => {
-    const p = products.find(pr => pr.id === i.product_id);
-    return p?.seller_id === currentUser?.id;
-  }));
-
-  if (!currentUser || currentUser.role !== 'seller') {
+  if (!currentUser) {
     return (
       <div className="min-h-screen bg-bg-custom flex items-center justify-center px-6 pt-20 pb-16 font-sans">
         <div className="text-center max-w-md animate-fade-up">
           <div className="w-20 h-20 bg-white rounded-2xl border border-gray-100/80 flex items-center justify-center mx-auto mb-6 shadow-soft animate-float">
             <i className="fa-solid fa-store text-2xl text-gray-300"></i>
           </div>
-          <h2 className="text-2xl font-extrabold text-ink mb-2">Akses Khusus Penjual</h2>
-          <p className="text-gray-500 mb-8">Halaman ini hanya untuk akun penjual.</p>
-          <Link to="/" className="btn-primary">
-            <i className="fa-solid fa-arrow-left"></i>
-            Kembali
+          <h2 className="text-2xl font-extrabold text-ink mb-2">Login Diperlukan</h2>
+          <p className="text-gray-500 mb-8">Masuk untuk mengelola tokomu.</p>
+          <Link to="/login" className="btn-primary">
+            <i className="fa-solid fa-arrow-right-to-bracket"></i>
+            Masuk
           </Link>
         </div>
       </div>
     );
   }
 
-  const handleAddProduct = async () => {
-    if (!formData.name || !formData.price) { showToast('Lengkapi data!'); return; }
-    await addProduct({ ...formData, price: parseInt(formData.price), seller_id: currentUser.id, seller_name: currentUser.name, status: 'active' });
-    setShowForm(false);
-    setFormData({ name: '', description: '', price: '', category: '', condition: 'Good', size: 'M', images: [''] });
+  const saveStock = async (p, stock) => {
+    const res = await updateProduct(p.id, { stock });
+    if (res.success) load();
+    return res.success;
   };
 
-  const categories = ['Aksesori & Gadget', 'Buku & Alat Tulis', 'Elektronik', 'Fashion', 'Alat Kuliah', 'Perabot Kos'];
+  const toggleVisible = async (p) => {
+    const res = await updateProduct(p.id, { status: p.status === 'inactive' ? 'active' : 'inactive' });
+    if (res.success) load();
+  };
+
+  const remove = async (p) => {
+    if (await deleteProduct(p.id)) load();
+  };
+
+  const needAction = orders.filter(o => o.status === 'pending' || o.status === 'processed').length;
+  const income = orders.filter(o => o.status === 'delivered').reduce((s, o) => s + (o.total || 0), 0);
+  const visibleOrders = orders.filter(o => ORDER_TABS.find(t => t.key === tab).match(o.status));
 
   const stats = [
-    { label: 'Produk Saya', value: myProducts.length, icon: 'fa-box', class: 'stat-green' },
-    { label: 'Pesanan Masuk', value: myOrders.length, icon: 'fa-clipboard-list', class: 'stat-yellow' },
-    { label: 'Terjual', value: myOrders.filter(o => o.status === 'delivered').length, icon: 'fa-check', class: 'stat-blue' },
-    { label: 'Total Pendapatan', value: `Rp ${myOrders.filter(o => o.status === 'delivered').reduce((s, o) => s + (o.total || 0), 0).toLocaleString('id-ID')}`, icon: 'fa-money-bill', class: 'stat-purple' },
+    { label: 'Barang Tampil', value: myProducts.filter(p => p.status === 'active').length, icon: 'fa-box', class: 'stat-green' },
+    { label: 'Perlu Diproses', value: needAction, icon: 'fa-bell', class: 'stat-yellow' },
+    { label: 'Unit Terjual', value: orders.filter(o => o.status === 'delivered').reduce((n, o) => n + o.items.reduce((m, i) => m + (i.qty || 1), 0), 0), icon: 'fa-check', class: 'stat-blue' },
+    { label: 'Pendapatan', value: `Rp ${income.toLocaleString('id-ID')}`, icon: 'fa-money-bill', class: 'stat-purple' },
   ];
 
   return (
     <div className="min-h-screen bg-bg-custom pt-20 md:pt-[140px] pb-24 font-sans">
       <div className="max-w-5xl mx-auto px-5 md:px-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-extrabold text-ink tracking-tight">Dashboard Penjual</h1>
-          <p className="text-gray-400 text-sm mt-1 font-medium">Kelola produk dan pesananmu</p>
+        <div className="mb-8 flex items-end justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-extrabold text-ink tracking-tight">Toko Saya</h1>
+            <p className="text-gray-400 text-sm mt-1 font-medium">Kelola barang jualan dan pesanan masuk</p>
+          </div>
+          <Link to="/jual" className="text-white py-2.5 px-5 rounded-xl font-bold text-xs transition-all shadow-sm flex items-center gap-2 hover:opacity-90 whitespace-nowrap"
+            style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)' }}>
+            <i className="fa-solid fa-plus"></i> Jual Barang
+          </Link>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-8">
@@ -72,78 +139,68 @@ const SellerDashboard = () => {
           ))}
         </div>
 
-        <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100/80 shadow-soft mb-8 relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
-          <div className="flex items-center justify-between mb-5">
-            <div>
-              <h2 className="text-lg font-extrabold text-ink">Produk Saya</h2>
-              <p className="text-xs text-gray-400 mt-0.5">{myProducts.length} barang</p>
-            </div>
-            <button onClick={() => setShowForm(!showForm)} className="text-white py-2.5 px-5 rounded-xl font-bold text-xs transition-all shadow-sm flex items-center gap-2 hover:opacity-90"
-              style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)' }}>
-              <i className="fa-solid fa-plus"></i>
-              {showForm ? 'Tutup' : 'Tambah'}
-            </button>
+        {/* PESANAN MASUK — paling atas karena butuh tindakan */}
+        <div className="mb-10">
+          <div className="mb-4">
+            <h2 className="text-lg font-extrabold text-ink">Pesanan Masuk</h2>
+            <p className="text-xs text-gray-400 mt-0.5">Pesanan dari pembeli untuk barang jualanmu</p>
           </div>
-
-          {showForm && (
-            <div className="mb-6 p-4 bg-gray-50/80 rounded-2xl space-y-3 animate-fade-up">
-              <input type="text" placeholder="Nama barang" value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} className="input-field-alt text-sm" />
-              <div className="grid grid-cols-2 gap-3">
-                <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="input-field-alt text-sm">
-                  <option value="">Kategori</option>
-                  {categories.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <input type="text" placeholder="Harga" value={formData.price} onChange={e => setFormData({...formData, price: e.target.value})} className="input-field-alt text-sm" />
-              </div>
-              <textarea placeholder="Deskripsi" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} rows={3} className="input-field-alt text-sm resize-none" />
-              <button onClick={handleAddProduct} className="w-full text-white py-3 rounded-2xl font-bold text-sm transition-all hover:opacity-90"
-                style={{ background: 'linear-gradient(135deg, #486C26, #2F4A1A)' }}>Simpan Produk</button>
-            </div>
-          )}
-
-          {myProducts.length > 0 ? (
+          <OrderTabs orders={orders} tab={tab} setTab={setTab} />
+          {loading ? (
+            <p className="text-sm text-gray-400 text-center py-10">Memuat...</p>
+          ) : visibleOrders.length > 0 ? (
             <div className="space-y-3">
-              {myProducts.map(p => (
-                <div key={p.id} className="flex items-center gap-4 p-3 bg-gray-50/80 rounded-xl hover:bg-gray-50 transition-all group">
-                  <div className="w-14 h-14 rounded-xl bg-gray-200/80 overflow-hidden flex-shrink-0">
-                    <img src={p.images?.[0] || ''} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-sm text-ink truncate">{p.name}</p>
-                    <p className="text-xs text-gray-400">Rp {p.price?.toLocaleString('id-ID')} &middot; {p.status}</p>
-                  </div>
-                  <button onClick={() => deleteProduct(p.id)} className="text-red-400 hover:text-red-600 text-sm px-3 py-1.5 rounded-lg hover:bg-red-50/80 transition-all opacity-0 group-hover:opacity-100">
-                    <i className="fa-solid fa-trash-can"></i>
-                  </button>
-                </div>
-              ))}
+              {visibleOrders.map(o => <OrderCard key={o.id} order={o} view="seller" onChanged={load} />)}
             </div>
           ) : (
-            <p className="text-sm text-gray-400 text-center py-8">Belum ada produk. Klik "Tambah" untuk mulai menjual.</p>
+            <p className="text-sm text-gray-400 text-center py-10 bg-white rounded-2xl border border-gray-100/80">Belum ada pesanan di sini.</p>
           )}
         </div>
 
+        {/* BARANG SAYA */}
         <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100/80 shadow-soft relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #C9A44C, #486C26, #C9A44C)' }}></div>
+          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
           <div className="mb-5">
-            <h2 className="text-lg font-extrabold text-ink">Pesanan Masuk</h2>
-            <p className="text-xs text-gray-400 mt-0.5">{myOrders.length} pesanan</p>
+            <h2 className="text-lg font-extrabold text-ink">Barang Saya</h2>
+            <p className="text-xs text-gray-400 mt-0.5">{myProducts.length} barang</p>
           </div>
-          {myOrders.length > 0 ? (
+
+          {myProducts.length > 0 ? (
             <div className="space-y-3">
-              {myOrders.map(o => (
-                <div key={o.id} className="flex items-center justify-between p-3 bg-gray-50/80 rounded-xl hover:bg-gray-50 transition-all">
-                  <div>
-                    <p className="text-sm font-bold text-ink">#{o.id?.slice(0, 8)}</p>
-                    <p className="text-xs text-gray-400">Rp {o.total?.toLocaleString('id-ID')}</p>
+              {myProducts.map(p => {
+                const st = PRODUCT_STATUS[p.status] || PRODUCT_STATUS.inactive;
+                return (
+                  <div key={p.id} className="flex flex-wrap sm:flex-nowrap items-center gap-4 p-3 bg-gray-50/80 rounded-xl hover:bg-gray-50 transition-all">
+                    <Link to={`/product/${p.id}`} className="w-14 h-14 rounded-xl bg-gray-200/80 overflow-hidden flex-shrink-0">
+                      {p.images?.[0] && <img src={p.images[0]} alt="" className="w-full h-full object-cover" />}
+                    </Link>
+                    <div className="flex-1 min-w-0">
+                      <Link to={`/product/${p.id}`} className="font-bold text-sm text-ink truncate block hover:text-primary">{p.name}</Link>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-xs text-gray-400 price-num">Rp {p.price?.toLocaleString('id-ID')}</span>
+                        <span className={`${st.badge} text-[10px]`}>{st.label}</span>
+                      </div>
+                    </div>
+                    <StockEditor key={`${p.id}-${p.stock}`} product={p} onSave={saveStock} />
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => toggleVisible(p)} title={p.status === 'inactive' ? 'Tampilkan di katalog' : 'Sembunyikan dari katalog'}
+                        className="text-gray-400 hover:text-ink text-sm px-3 py-1.5 rounded-lg hover:bg-white transition-all">
+                        <i className={`fa-solid ${p.status === 'inactive' ? 'fa-eye' : 'fa-eye-slash'}`}></i>
+                      </button>
+                      <button onClick={() => remove(p)} title="Hapus"
+                        className="text-red-400 hover:text-red-600 text-sm px-3 py-1.5 rounded-lg hover:bg-red-50/80 transition-all">
+                        <i className="fa-solid fa-trash-can"></i>
+                      </button>
+                    </div>
                   </div>
-                  <span className="badge-yellow text-[10px]">{o.status}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
-            <p className="text-sm text-gray-400 text-center py-8">Belum ada pesanan masuk.</p>
+            <div className="text-center py-8">
+              <p className="text-sm text-gray-400 mb-4">Belum ada barang yang kamu jual.</p>
+              <Link to="/jual" className="btn-primary"><i className="fa-solid fa-plus"></i> Jual Barang Pertamamu</Link>
+            </div>
           )}
         </div>
       </div>

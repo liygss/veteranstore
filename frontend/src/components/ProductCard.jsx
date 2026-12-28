@@ -8,7 +8,9 @@ const ProductCard = ({ product, onAdd, view = 'grid' }) => {
   const [liked, setLiked] = useState(product.is_favorite || false);
   const [adding, setAdding] = useState(false);
 
-  const canDelete = currentUser && (currentUser.id === product.sellerId || currentUser.role === 'admin');
+  const isMine = !!currentUser && currentUser.id === product.seller_id;
+  const canDelete = isMine || currentUser?.role === 'admin';
+  const canBuy = product.status === 'active' && !isMine;
 
   const handleDelete = (e) => {
     e.stopPropagation();
@@ -92,8 +94,10 @@ const ProductCard = ({ product, onAdd, view = 'grid' }) => {
             <div className="flex items-center gap-1 text-[10px] font-semibold text-gray-400">
               <i className="fa-solid fa-location-dot text-gold-dark/60"></i>
               <span>UPN Jatim</span>
+              {product.stock > 1 && <span className="text-gray-300">&middot; Stok {product.stock}</span>}
             </div>
-            {product.status !== 'sold' && currentUser?.role !== 'seller' && currentUser?.role !== 'admin' && (
+            {isMine && <span className="text-[10px] font-bold text-primary">Barangmu</span>}
+            {canBuy && (
               <button onClick={handleAdd}
                 className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-300 group/cart ${adding ? 'animate-pop' : ''}`}
                 style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.08), rgba(201,164,76,0.08))' }}
@@ -145,7 +149,7 @@ const ProductCard = ({ product, onAdd, view = 'grid' }) => {
                 <i className="fa-solid fa-trash-can"></i>
               </button>
             )}
-            {product.status !== 'sold' && currentUser?.role !== 'seller' && (
+            {canBuy && (
               <button onClick={handleAdd}
                 className={`w-7 h-7 rounded-lg flex items-center justify-center text-gray-400 hover:text-white transition-all text-xs ${adding ? 'animate-pop' : ''}`}
                 style={{ background: 'rgba(243,244,246,0.8)' }}

@@ -1,18 +1,18 @@
 import express from 'express';
-import supabase from '../db/connection.js';
+import supabase, { authClient } from '../db/connection.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
-  const { name, email, password, role = 'customer' } = req.body;
+  const { name, email, password } = req.body;
   try {
-    const { data, error } = await supabase.auth.signUp({
+    const { data, error } = await authClient.auth.signUp({
       email,
       password,
       options: {
-        data: { name, role }
+        data: { name }
       }
     });
 
@@ -26,7 +26,7 @@ router.post('/register', async (req, res) => {
         id: user.id,
         name: user.user_metadata?.name || name,
         email: user.email,
-        role: user.user_metadata?.role || 'customer'
+        role: 'customer'
       },
       token: data.session?.access_token || null,
       message: data.session ? null : 'Cek email untuk verifikasi'
@@ -40,7 +40,7 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   const { email, password } = req.body;
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await authClient.auth.signInWithPassword({
       email,
       password
     });
@@ -59,7 +59,7 @@ router.post('/login', async (req, res) => {
       id: data.user.id,
       name: data.user.user_metadata?.name || email.split('@')[0],
       email: data.user.email,
-      role: data.user.user_metadata?.role || 'customer'
+      role: 'customer'
     };
 
     res.json({

@@ -1,16 +1,25 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Link } from 'react-router-dom';
+import api from '../api/axios';
+import OrderCard from './OrderCard';
 
 const AdminDashboard = () => {
-  const { currentUser, products, orders, fetchOrders, users, fetchUsers, updateOrderStatus, deleteProduct, showToast } = useApp();
+  const { currentUser, products, users, fetchUsers, deleteProduct } = useApp();
+  const [orders, setOrders] = useState([]);
+
+  const [reloadKey, setReloadKey] = useState(0);
+  const fetchOrders = () => setReloadKey(k => k + 1);
+  const isAdmin = currentUser?.role === 'admin';
 
   useEffect(() => {
-    if (currentUser?.role === 'admin') {
-      fetchOrders();
-      fetchUsers();
-    }
-  }, [currentUser]);
+    if (!isAdmin) return;
+    api.get('/orders/all').then(res => setOrders(res.data)).catch(console.error);
+  }, [isAdmin, reloadKey]);
+
+  useEffect(() => {
+    if (isAdmin) fetchUsers();
+  }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!currentUser || currentUser.role !== 'admin') {
     return (
@@ -39,14 +48,6 @@ const AdminDashboard = () => {
     { label: 'Total Pesanan', value: orders.length, icon: 'fa-clipboard-list', class: 'stat-yellow' },
     { label: 'Pendapatan', value: `Rp ${totalRevenue.toLocaleString('id-ID')}`, icon: 'fa-money-bill', class: 'stat-purple' },
   ];
-
-  const statusColors = {
-    pending: 'badge-yellow',
-    processed: 'badge-blue',
-    shipped: 'badge-purple',
-    delivered: 'badge-green',
-    cancelled: 'badge-red',
-  };
 
   return (
     <div className="min-h-screen bg-bg-custom pt-20 md:pt-[140px] pb-24 font-sans">
@@ -107,41 +108,7 @@ const AdminDashboard = () => {
           <h2 className="text-lg font-extrabold text-ink mb-4">Semua Pesanan ({orders.length})</h2>
           {orders.length > 0 ? (
             <div className="space-y-3">
-              {orders.map(order => (
-                <div key={order.id} className="flex flex-col md:flex-row md:items-center justify-between p-4 bg-gray-50/80 rounded-xl gap-3 hover:bg-gray-50 transition-all">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <p className="font-bold text-sm text-ink">#{order.id?.slice(0, 8)}</p>
-                      <span className={`${statusColors[order.status] || 'badge-gray'} flex items-center gap-1`}>
-                        {order.status || 'pending'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-400 mt-1">
-                      {new Date(order.created_at).toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })} &middot; Rp {order.total?.toLocaleString('id-ID')}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    {['pending', 'processed'].includes(order.status) && (
-                      <>
-                        <button onClick={() => updateOrderStatus(order.id, 'processed')} className="px-4 py-2 text-white rounded-xl text-xs font-bold transition-all hover:opacity-90"
-                          style={{ background: 'linear-gradient(135deg, #3B82F6, #2563EB)' }}>
-                          Proses
-                        </button>
-                        <button onClick={() => updateOrderStatus(order.id, 'shipped')} className="px-4 py-2 text-white rounded-xl text-xs font-bold transition-all hover:opacity-90"
-                          style={{ background: 'linear-gradient(135deg, #A855F7, #7C3AED)' }}>
-                          Kirim
-                        </button>
-                      </>
-                    )}
-                    {order.status === 'shipped' && (
-                      <button onClick={() => updateOrderStatus(order.id, 'delivered')} className="px-4 py-2 text-white rounded-xl text-xs font-bold transition-all hover:opacity-90"
-                        style={{ background: 'linear-gradient(135deg, #22C55E, #16A34A)' }}>
-                        Selesai
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+              {orders.map(order => <OrderCard key={order.id} order={order} view="admin" onChanged={fetchOrders} />)}
             </div>
           ) : (
             <p className="text-sm text-gray-400 text-center py-10">Belum ada pesanan.</p>
