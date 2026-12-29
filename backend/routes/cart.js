@@ -1,87 +1,65 @@
 import express from 'express';
 import supabase from '../db/connection.js';
+import { requireAuth } from '../middleware/auth.js';
+import { httpError, isUuid, requireUuid, unwrap } from '../utils/http.js';
+import { dealPrices } from './offers.js';
+import { PRODUCT_FIELDS } from './products.js';
 
 const router = express.Router();
+router.use(requireAuth);
+router.param('productId', requireUuid);
 
-// GET cart items untuk user
-router.get('/:userId', async (req, res) => {
-  try {
-    const { data, error } = await supabase
-      .from('cart_items')
-      .select('*')
-      .eq('user_id', req.params.userId);
-
-    if (error) throw error;
-    res.json(data);
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
+// GET /cart — termasuk barang yang sudah tidak tersedia, supaya pembeli tahu
+router.get('/', async (req, res) => {
+  const [rows, deals] = await Promise.all([
+    supabase.from('cart_items').select(`product_id, qty, product:products!inner(${PRODUCT_FIELDS})`)
+      .eq('user_id', req.user.id).order('product_id').then(unwrap),
+    dealPrices(req.user.id),
+  ]);
+  // price = yang dibayar: harga tawaran yang disetujui, kalau ada dan lebih murah
+  res.json(rows.map(r => ({ ...r, price: Math.min(r.product.price, deals.get(r.product_id) ?? Infinity) })));
 });
 
-// POST tambah item ke cart (upsert)
+const saveQty = async (userId, productId, qty) => {
+  const product = unwrap(await supabase.from('products')
+    .select('seller_id, status, stock').eq('id', productId).maybeSingle());
+  if (!product || product.status === 'deleted') throw httpError(404, 'Barang tidak ditemukan');
+  if (product.seller_id === userId) throw httpError(400, 'Ini barang jualanmu sendiri');
+  if (product.status !== 'active') throw httpError(409, 'Stok barang habis atau tidak tersedia');
+  if (qty > product.stock) throw httpError(409, `Stok tersisa ${product.stock}`);
+  unwrap(await supabase.from('cart_items')
+    .upsert({ user_id: userId, product_id: productId, qty }, { onConflict: 'user_id,product_id' }));
+};
+
+const parseQty = (value) => {
+  const qty = Number(value);
+  if (!Number.isInteger(qty) || qty < 1) throw httpError(400, 'Jumlah tidak valid');
+  return qty;
+};
+
+// POST /cart — { productId, qty } dijumlahkan dengan yang sudah ada di keranjang
 router.post('/', async (req, res) => {
-  const { userId, productId, qty = 1 } = req.body;
-  try {
-    // Cek apakah item sudah ada
-    const { data: existing } = await supabase
-      .from('cart_items')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('product_id', productId)
-      .single();
-
-    if (existing) {
-      // Update qty
-      const { error } = await supabase
-        .from('cart_items')
-        .update({ qty: existing.qty + qty })
-        .eq('user_id', userId)
-        .eq('product_id', productId);
-      if (error) throw error;
-    } else {
-      // Insert baru
-      const { error } = await supabase
-        .from('cart_items')
-        .insert({ user_id: userId, product_id: productId, qty });
-      if (error) throw error;
-    }
-
-    res.json({ message: 'Cart updated' });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
+  const { productId } = req.body || {};
+  if (!isUuid(productId)) throw httpError(404, 'Barang tidak ditemukan');
+  const add = parseQty(req.body.qty ?? 1);
+  const existing = unwrap(await supabase.from('cart_items').select('qty')
+    .eq('user_id', req.user.id).eq('product_id', productId).maybeSingle());
+  const qty = (existing?.qty || 0) + add;
+  await saveQty(req.user.id, productId, qty);
+  res.json({ qty });
 });
 
-// DELETE hapus item dari cart
-router.delete('/', async (req, res) => {
-  const { userId, productId } = req.query;
-  try {
-    const { error } = await supabase
-      .from('cart_items')
-      .delete()
-      .eq('user_id', userId)
-      .eq('product_id', productId);
-
-    if (error) throw error;
-    res.json({ message: 'Item removed from cart' });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
+// PUT /cart/:productId — { qty } ganti jumlah
+router.put('/:productId', async (req, res) => {
+  const qty = parseQty(req.body?.qty);
+  await saveQty(req.user.id, req.params.productId, qty);
+  res.json({ qty });
 });
 
-// DELETE clear semua cart
-router.delete('/clear/:userId', async (req, res) => {
-  try {
-    const { error } = await supabase
-      .from('cart_items')
-      .delete()
-      .eq('user_id', req.params.userId);
-
-    if (error) throw error;
-    res.json({ message: 'Cart cleared' });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
+router.delete('/:productId', async (req, res) => {
+  unwrap(await supabase.from('cart_items').delete()
+    .eq('user_id', req.user.id).eq('product_id', req.params.productId));
+  res.json({ message: 'Barang dihapus dari keranjang' });
 });
 
 export default router;

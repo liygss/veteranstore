@@ -1,301 +1,154 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
+import { useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useApp } from '../context/useApp';
+import { CATEGORIES } from '../constants';
+import { productsUrl } from '../utils';
+import Avatar from './ui/Avatar';
 
-const Navbar = () => {
-  const { currentUser, logout } = useApp();
-  const location = useLocation();
+const Logo = () => (
+  <Link to="/" className="flex items-center gap-2 shrink-0" aria-label="Veteran Store, beranda">
+    <span className="w-9 h-9 rounded-lg bg-primary-dark text-white font-display font-bold text-sm flex items-center justify-center">
+      V<span className="text-gold">S</span>
+    </span>
+    <span className="hidden md:block font-display font-bold">Veteran<span className="text-primary">Store</span></span>
+  </Link>
+);
+
+const Count = ({ n }) => n > 0 && (
+  <span className="absolute top-0.5 right-0.5 min-w-5 h-5 px-1 rounded-full bg-red-700 text-white text-[11px] font-bold flex items-center justify-center" aria-hidden="true">
+    {n > 99 ? '99+' : n}
+  </span>
+);
+
+const IconLink = ({ to, icon, label, count, className = '' }) => (
+  <Link to={to} className={`btn-icon relative ${className}`} aria-label={count ? `${label}, ${count} baru` : label} title={label}>
+    <i className={`fa-solid ${icon} text-lg`} aria-hidden="true"></i>
+    <Count n={count} />
+  </Link>
+);
+
+const SearchBox = () => {
+  const [params] = useSearchParams();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
-  const [mobileMenu, setMobileMenu] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [scrolled, setScrolled] = useState(false);
+  const current = pathname === '/products' ? params.get('q') || '' : '';
 
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 10);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  useEffect(() => {
-    setMobileMenu(false);
-    setSearchOpen(false);
-  }, [location.pathname]);
-
-  const navLinks = [
-    { path: '/', label: 'Beranda', icon: 'fa-house' },
-    { path: '/products', label: 'Kategori', icon: 'fa-border-all' },
-    { path: '/favorites', label: 'Favorit', icon: 'fa-heart' },
-    { path: '/chat', label: 'Chat', icon: 'fa-comment-dots' },
-    { path: '/orders', label: 'Pesanan', icon: 'fa-clipboard-list' },
-  ];
-
-  const categories = ['Aksesori & Gadget', 'Buku & Alat Tulis', 'Elektronik', 'Fashion', 'Alat Kuliah', 'Perabot Kos'];
-
-  const handleSearch = (q) => {
-    if (q?.trim()) {
-      navigate(`/products?search=${encodeURIComponent(q.trim())}`);
-      setSearchOpen(false);
-      setSearchQuery('');
-    }
+  const submit = (e) => {
+    e.preventDefault();
+    const q = new FormData(e.currentTarget).get('q').trim();
+    navigate(q ? productsUrl({ q }) : '/products');
   };
 
-  if (['/login', '/register', '/jual'].includes(location.pathname)) {
-    return (
-      <nav className="fixed top-0 left-0 w-full z-50 glass-vibrant border-b border-white/50 animate-slide-up">
-        <div className="max-w-6xl mx-auto px-5 md:px-8 py-3.5 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#16210F] to-[#2D4A1A] flex items-center justify-center font-extrabold text-xs text-white shadow-md group-hover:shadow-glow-gold group-hover:rotate-6 transition-all duration-300">
-              V<span className="text-gold">S</span>
-            </div>
-          </Link>
-          <Link to="/" className="text-xs md:text-sm font-semibold text-gray-400 hover:text-ink transition-all duration-300 flex items-center gap-2 hover:gap-3">
-            <i className="fa-solid fa-arrow-left text-xs"></i> Kembali
-          </Link>
+  return (
+    <form role="search" onSubmit={submit} className="flex flex-1 min-w-0">
+      <input key={current} name="q" type="search" defaultValue={current} aria-label="Cari barang" placeholder="Cari buku, kalkulator, kipas..."
+        className="input rounded-r-none border-r-0 min-w-0" />
+      <button className="btn-primary rounded-l-none px-4" aria-label="Cari">
+        <i className="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+      </button>
+    </form>
+  );
+};
+
+const AccountMenu = () => {
+  const { currentUser, logout } = useApp();
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const close = () => setOpen(false);
+  const items = [
+    ['/profile', 'fa-user', 'Profil'],
+    ['/orders', 'fa-receipt', 'Pesanan saya'],
+    ['/favorites', 'fa-heart', 'Favorit'],
+    ['/seller', 'fa-store', 'Toko saya'],
+    ...(currentUser.role === 'admin' ? [['/kurir', 'fa-motorcycle', 'Kurir'], ['/admin', 'fa-shield-halved', 'Dashboard admin']] : []),
+  ];
+
+  return (
+    <div className="relative hidden md:block"
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}
+      onKeyDown={e => { if (e.key === 'Escape') close(); }}>
+      <button onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label="Menu akun" className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-black/5">
+        <Avatar user={currentUser} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-12 w-60 card shadow-lg py-2 z-50">
+          <div className="px-4 pb-2 mb-1 border-b border-line">
+            <p className="font-semibold text-sm truncate">{currentUser.name}</p>
+            <p className="text-xs text-muted truncate">{currentUser.email}</p>
+          </div>
+          {items.map(([to, icon, label]) => (
+            <Link key={to} to={to} onClick={close} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-bg-custom">
+              <i className={`fa-solid ${icon} w-4 text-center text-primary`} aria-hidden="true"></i>{label}
+            </Link>
+          ))}
+          <button onClick={() => { close(); logout(); navigate('/'); }} className="w-full flex items-center gap-3 px-4 py-2.5 mt-1 border-t border-line text-sm text-red-700 hover:bg-red-50">
+            <i className="fa-solid fa-arrow-right-from-bracket w-4 text-center" aria-hidden="true"></i>Keluar
+          </button>
         </div>
-      </nav>
-    );
-  }
+      )}
+    </div>
+  );
+};
+
+const Navbar = () => {
+  const { currentUser, authReady, cart, counts } = useApp();
+  const [params] = useSearchParams();
+  const { pathname } = useLocation();
+  const activeCategory = pathname === '/products' ? params.get('category') : null;
+
+  const tabs = [
+    ['/', 'fa-house', 'Beranda'],
+    ['/products', 'fa-table-cells-large', 'Jelajah'],
+    ['/jual', 'fa-circle-plus', 'Jual'],
+    ['/chat', 'fa-comment-dots', 'Chat', counts.messages],
+    ['/profile', 'fa-user', 'Akun'],
+  ];
 
   return (
     <>
-      <nav className={`fixed top-0 left-0 w-full z-50 transition-all duration-500 ${scrolled ? 'glass-vibrant shadow-elevated' : 'bg-white/85 backdrop-blur-2xl'} border-b border-gray-100/50`}>
-        {scrolled && (
-          <div className="absolute bottom-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-gold/40 to-transparent"></div>
-        )}
-
-        <div className="hidden md:block border-b border-gray-50">
-          <div className="max-w-6xl mx-auto px-5 md:px-8 flex justify-end items-center gap-5 py-1.5 text-[10px] text-gray-400">
-            <span className="font-medium flex items-center gap-1.5">
-              <i className="fa-solid fa-school text-[9px] text-gold-dark"></i> Thrift Market UPN Veteran Jatim
-            </span>
-            <button onClick={() => navigate('/jual')} className="hover:text-ink transition-all duration-300 font-bold flex items-center gap-1.5 group">
-              <i className="fa-solid fa-store text-[9px] group-hover:text-gold-dark"></i> Mulai Berjualan
-            </button>
-          </div>
-        </div>
-
-        <div className="max-w-6xl mx-auto px-5 md:px-8">
-          <div className="flex items-center gap-2 md:gap-3 h-14 md:h-15">
-            <button onClick={() => setMobileMenu(!mobileMenu)}
-              className="md:hidden w-9 h-9 flex items-center justify-center rounded-xl hover:bg-primary/5 transition-all text-gray-500 flex-shrink-0">
-              <i className={`fa-solid ${mobileMenu ? 'fa-xmark' : 'fa-bars'} text-lg transition-transform duration-300 ${mobileMenu ? 'rotate-90' : ''}`}></i>
-            </button>
-
-            <Link to="/" className="flex items-center gap-2.5 flex-shrink-0 group">
-              <div className="w-8.5 h-8.5 rounded-xl bg-gradient-to-br from-[#16210F] to-[#2D4A1A] flex items-center justify-center font-extrabold text-[10px] text-white shadow-md group-hover:shadow-glow-gold group-hover:rotate-6 transition-all duration-300">
-                V<span className="text-gold">S</span>
-              </div>
-              <div className="hidden sm:block">
-                <span className="font-extrabold text-[13px] md:text-sm text-[#16210F] leading-none block tracking-tight">Veteran<span className="text-primary">Store</span></span>
-                <span className="text-[7px] font-bold text-gold-dark uppercase tracking-[0.15em] leading-none">Thrift Market</span>
-              </div>
-            </Link>
-
-            <div className="flex-1"></div>
-
-            <div className="hidden md:flex items-center bg-gray-50/80 border border-gray-200/60 rounded-full pl-4 py-1.5 pr-1 focus-within:border-gold/50 transition-all hover:border-gray-300/80 w-56 lg:w-72 shadow-sm"
-              style={{ boxShadow: 'none' }}>
-              <input
-                type="text" placeholder="Cari barang..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(searchQuery); }}
-                className="w-full bg-transparent outline-none text-xs text-ink placeholder-gray-400/70 font-medium py-1"
-              />
-              <button onClick={() => handleSearch(searchQuery)}
-                className="w-7 h-7 flex items-center justify-center text-white rounded-full hover:bg-primary transition-all duration-300 flex-shrink-0"
-                style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)' }}>
-                <i className="fa-solid fa-magnifying-glass text-[9px]"></i>
-              </button>
+      <header className="sticky top-0 z-40 bg-white border-b border-line">
+        <div className="container-page flex items-center gap-2 md:gap-5 h-16">
+          <Logo />
+          <SearchBox />
+          {currentUser ? (
+            <nav aria-label="Akun" className="flex items-center shrink-0 -mr-2">
+              <IconLink to="/chat" icon="fa-comment-dots" label="Chat" count={counts.messages} className="hidden md:inline-flex" />
+              <IconLink to="/notifications" icon="fa-bell" label="Notifikasi" count={counts.notifications} />
+              <IconLink to="/cart" icon="fa-cart-shopping" label="Keranjang" count={cart.length} />
+              <Link to="/jual" className="btn-gold hidden lg:inline-flex mx-2">Jual barang</Link>
+              <AccountMenu />
+            </nav>
+          ) : authReady && (
+            <div className="flex gap-2 shrink-0">
+              <Link to="/login" className="btn-outline px-4">Masuk</Link>
+              <Link to="/register" className="btn-primary px-4 hidden md:inline-flex">Daftar</Link>
             </div>
-
-            <div className="flex-1 md:flex-none"></div>
-
-            <button onClick={() => setSearchOpen(!searchOpen)}
-              className="md:hidden w-9 h-9 flex items-center justify-center rounded-xl hover:bg-primary/5 transition-all text-gray-500 flex-shrink-0">
-              <i className={`fa-solid ${searchOpen ? 'fa-xmark' : 'fa-magnifying-glass'} text-base transition-transform duration-300 ${searchOpen ? 'rotate-90' : ''}`}></i>
-            </button>
-
-            <div className="flex items-center gap-0.5 md:gap-1.5 flex-shrink-0">
-              {currentUser ? (
-                <>
-                  <Link to="/cart" className="relative w-9 h-9 md:w-10 md:h-10 flex items-center justify-center rounded-xl hover:bg-primary/5 transition-all text-gray-500 hover:text-ink group">
-                    <i className="fa-solid fa-bag-shopping text-[15px] md:text-base group-hover:scale-110 transition-transform duration-300"></i>
-                  </Link>
-                  <div className="relative group">
-                    <button className="w-8 h-8 md:w-9 md:h-9 rounded-full overflow-hidden border-2 border-transparent hover:border-gold/50 transition-all duration-300 hover:shadow-glow-gold">
-                      <img src={currentUser.avatar || `https://ui-avatars.com/api/?name=${currentUser.name}&background=16210F&color=fff&bold=true&size=80`} alt="" className="w-full h-full object-cover" />
-                    </button>
-                    <div className="absolute right-0 top-12 bg-white border border-gray-100/80 shadow-lift rounded-2xl w-56 py-2 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 hidden md:block">
-                      <div className="px-4 py-3 border-b border-gray-50">
-                        <p className="text-sm font-bold text-ink truncate">{currentUser.name}</p>
-                        <p className="text-[11px] text-gray-400 capitalize">{currentUser.role}</p>
-                      </div>
-                      <div className="py-1.5">
-                        {currentUser.role === 'seller' && (
-                          <Link to="/seller" className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-primary/5 transition-all">
-                            <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center text-xs"><i className="fa-solid fa-store text-primary"></i></div>Toko Saya
-                          </Link>
-                        )}
-                        <Link to="/orders" className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-primary/5 transition-all">
-                          <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center text-xs"><i className="fa-solid fa-clipboard-list text-primary"></i></div>Pesanan Saya
-                        </Link>
-                      </div>
-                      <div className="border-t border-gray-50 pt-1.5 px-2">
-                        <button onClick={() => { logout(); navigate('/'); }} className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-semibold text-red-500 hover:bg-red-50/80 transition-all rounded-xl">
-                          <div className="w-7 h-7 rounded-lg bg-red-50/80 flex items-center justify-center text-xs"><i className="fa-solid fa-arrow-right-from-bracket text-red-400"></i></div>Keluar
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="flex gap-1.5">
-                  <Link to="/login" className="text-[11px] md:text-xs font-bold text-ink border-[1.5px] border-ink/70 px-4 md:px-5 py-1.5 md:py-2 rounded-full hover:bg-ink hover:text-white transition-all duration-300">
-                    Masuk
-                  </Link>
-                  <Link to="/register" className="text-[11px] md:text-xs font-bold text-white px-4 md:px-5 py-1.5 md:py-2 rounded-full transition-all duration-300 hidden sm:block shadow-sm hover:shadow-glow-gold hover:-translate-y-0.5"
-                    style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)' }}>
-                    Daftar
-                  </Link>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="hidden md:flex justify-center border-t border-gray-50/80">
-          <div className="flex items-center gap-0.5 px-2">
-            {navLinks.map(link => {
-              const isActive = location.pathname === link.path;
-              return (
-                <Link key={link.path} to={link.path}
-                  className={`flex items-center gap-1.5 text-[11px] font-semibold py-2.5 px-4 rounded-lg transition-all relative ${isActive ? 'text-primary bg-primary/5' : 'text-gray-400 hover:text-ink hover:bg-gray-50/80'}`}>
-                  <i className={`fa-solid ${link.icon} text-[10px] ${isActive ? 'text-primary' : ''}`}></i>
-                  {link.label}
-                  {isActive && <span className="absolute bottom-0 left-4 right-4 h-[2px] rounded-full" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C)' }}></span>}
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      </nav>
-
-      {searchOpen && (
-        <div className="md:hidden fixed top-[52px] left-0 right-0 bg-white/95 backdrop-blur-2xl border-b border-gray-100/50 px-5 py-3 shadow-lg z-50 animate-slide-up">
-          <div className="flex items-center gap-2 bg-gray-50/80 border border-gray-200/60 rounded-full pl-4 pr-1 py-1">
-            <input type="text" placeholder="Cari barang..." value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(searchQuery); }}
-              className="flex-1 bg-transparent outline-none text-sm text-ink placeholder-gray-400/70 font-medium py-2"
-              autoFocus
-            />
-            <button onClick={() => handleSearch(searchQuery)}
-              className="w-8 h-8 flex items-center justify-center text-white rounded-full hover:bg-primary transition-all duration-300"
-              style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)' }}>
-              <i className="fa-solid fa-magnifying-glass text-xs"></i>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {mobileMenu && (
-        <div className="fixed inset-0 z-40 md:hidden">
-          <div className="absolute inset-0 bg-black/20 backdrop-blur-sm" onClick={() => setMobileMenu(false)}></div>
-          <div className="absolute top-0 left-0 w-72 h-full bg-white shadow-2xl animate-scale-in pt-16 pb-8 overflow-y-auto">
-            <div className="px-4 pt-3 pb-4 border-b border-gray-50">
-              <div className="flex items-center gap-3 px-3">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#16210F] to-[#2D4A1A] flex items-center justify-center font-extrabold text-sm text-white shadow-md animate-glow-pulse">
-                  V<span className="text-gold">S</span>
-                </div>
-                <div>
-                  <p className="text-sm font-extrabold text-ink tracking-tight">Veteran<span className="text-primary">Store</span></p>
-                  <p className="text-[8px] font-bold text-gold-dark uppercase tracking-[0.15em]">Thrift Market UPN</p>
-                </div>
-              </div>
-            </div>
-            <div className="px-4 pt-4 space-y-0.5">
-              {navLinks.map(link => {
-                const isActive = location.pathname === link.path;
-                return (
-                  <Link key={link.path} to={link.path} onClick={() => setMobileMenu(false)}
-                    className={`flex items-center gap-3.5 px-3 py-3 rounded-xl text-sm font-bold transition-all duration-300 ${isActive ? 'text-primary' : 'text-gray-500 hover:bg-gray-50'}`}
-                    style={isActive ? { background: 'linear-gradient(135deg, rgba(72,108,38,0.08), rgba(201,164,76,0.06))' } : {}}>
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-300 ${isActive ? 'text-white shadow-md' : 'bg-gray-100/80 text-gray-400'}`}
-                      style={isActive ? { background: 'linear-gradient(135deg, #486C26, #2F4A1A)' } : {}}>
-                      <i className={`fa-solid ${link.icon} text-sm`}></i>
-                    </div>
-                    {link.label}
-                    {isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ background: 'linear-gradient(135deg, #486C26, #C9A44C)' }}></span>}
-                  </Link>
-                );
-              })}
-            </div>
-            <div className="border-t border-gray-100/80 mt-4 pt-4 px-4">
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-gray-300 px-3 mb-2.5">Kategori</p>
-              <div className="flex flex-wrap gap-1.5 px-3">
-                {categories.map(c => (
-                  <button key={c} onClick={() => { navigate(`/products?cat=${c}`); setMobileMenu(false); }}
-                    className="px-3 py-1.5 bg-gray-50/80 rounded-lg text-[11px] font-semibold text-gray-500 hover:text-white transition-all duration-300"
-                    style={{ '--hover-bg': 'linear-gradient(135deg, #486C26, #2F4A1A)' }}
-                    onMouseEnter={e => { e.target.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; }}
-                    onMouseLeave={e => { e.target.style.background = ''; e.target.classList.add('bg-gray-50/80'); }}>
-                    {c}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {currentUser && (
-              <div className="border-t border-gray-100/80 mt-4 pt-4 px-4">
-                <div className="flex items-center gap-3 px-3 mb-3">
-                  <img src={currentUser.avatar || `https://ui-avatars.com/api/?name=${currentUser.name}&background=16210F&color=fff&bold=true`} alt="" className="w-9 h-9 rounded-lg object-cover border-2 border-gold/30" />
-                  <div>
-                    <p className="text-sm font-bold text-ink">{currentUser.name}</p>
-                    <p className="text-[10px] text-gray-400 capitalize">{currentUser.role}</p>
-                  </div>
-                </div>
-                {currentUser.role === 'seller' && (
-                  <Link to="/seller" onClick={() => setMobileMenu(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-gray-500 hover:bg-gray-50 transition-all">
-                    <i className="fa-solid fa-store text-primary w-5"></i> Toko Saya
-                  </Link>
-                )}
-                <button onClick={() => { logout(); navigate('/'); setMobileMenu(false); }} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-red-500 hover:bg-red-50/80 w-full text-left transition-all">
-                  <i className="fa-solid fa-arrow-right-from-bracket w-5"></i> Keluar
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="md:hidden fixed bottom-0 left-0 w-full bg-white/95 backdrop-blur-2xl border-t border-gray-100/50 z-50 pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
-        <div className="flex justify-around items-center py-1.5 px-1">
-          {navLinks.filter(l => l.path !== '/favorites' || currentUser).slice(0, 5).map(link => {
-            const isActive = location.pathname === link.path;
-            return (
-              <Link key={link.path} to={link.path} className="flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all relative">
-                <div className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-300 ${isActive ? '' : ''}`}
-                  style={isActive ? { background: 'linear-gradient(135deg, rgba(72,108,38,0.12), rgba(201,164,76,0.1))' } : {}}>
-                  <i className={`fa-solid ${link.icon} text-[13px] transition-colors duration-300 ${isActive ? 'animate-pop' : ''}`} style={isActive ? { color: '#486C26' } : { color: '#9CA3AF' }}></i>
-                </div>
-                <span className="text-[8px] font-bold tracking-wide transition-colors duration-300" style={isActive ? { color: '#486C26' } : { color: '#9CA3AF' }}>{link.label}</span>
-                {isActive && (
-                  <div className="absolute -top-1.5 w-6 h-[2px] rounded-full" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C)' }}></div>
-                )}
-              </Link>
-            );
-          })}
-          {currentUser && (
-            <Link to={currentUser.role === 'seller' ? '/seller' : '/orders'} className="flex flex-col items-center gap-0.5 px-3 py-1 rounded-xl transition-all relative">
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center">
-                <i className="fa-solid fa-user text-[13px] text-gray-400"></i>
-              </div>
-              <span className="text-[8px] font-bold tracking-wide text-gray-400">Akun</span>
-            </Link>
           )}
         </div>
-      </div>
+        <nav aria-label="Kategori" className="hidden md:block border-t border-line">
+          <div className="container-page flex gap-6 overflow-x-auto">
+            {CATEGORIES.map(c => (
+              <Link key={c.name} to={productsUrl({ category: c.name })} aria-current={activeCategory === c.name ? 'page' : undefined}
+                className={`py-2.5 text-sm whitespace-nowrap border-b-2 ${activeCategory === c.name ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted hover:text-ink'}`}>
+                {c.name}
+              </Link>
+            ))}
+          </div>
+        </nav>
+      </header>
+
+      <nav aria-label="Menu utama" className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-line grid grid-cols-5" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+        {tabs.map(([to, icon, label, count]) => (
+          <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) =>
+            `relative flex flex-col items-center gap-1 py-2.5 text-xs font-medium ${isActive ? 'text-primary font-semibold' : 'text-muted'}`}>
+            <span className="relative">
+              <i className={`fa-solid ${icon} text-lg`} aria-hidden="true"></i>
+              {count > 0 && <span className="absolute -top-1 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-red-700 text-white text-[10px] font-bold flex items-center justify-center">{count}</span>}
+            </span>
+            {label}
+          </NavLink>
+        ))}
+      </nav>
     </>
   );
 };

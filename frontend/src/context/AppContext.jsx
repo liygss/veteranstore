@@ -1,289 +1,198 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/axios';
+import { disconnectPush, syncPush } from '../push';
 import supabase from '../supabase';
+import { errorMessage } from '../utils';
+import { AppContext } from './useApp';
 
-const AppContext = createContext();
+const NO_COUNTS = { messages: 0, notifications: 0 };
+
+const AUTH_ERRORS = [
+  [/invalid login credentials/i, 'Email atau password salah.'],
+  [/email not confirmed/i, 'Email belum diverifikasi. Buka tautan di emailmu dulu.'],
+  [/already registered/i, 'Email ini sudah terdaftar. Silakan masuk.'],
+  [/logins are disabled|signups are disabled|provider is not enabled|signups not allowed/i, 'Metode masuk ini belum diaktifkan oleh admin situs.'],
+  [/EMAIL_NOT_ALLOWED|database error saving/i, 'Hanya email mahasiswa UPN yang bisa dipakai.'],
+  [/rate limit|security purposes/i, 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.'],
+  [/password/i, 'Password terlalu lemah atau sama dengan yang lama.'],
+];
+const authMessage = (message = '') =>
+  AUTH_ERRORS.find(([pattern]) => pattern.test(message))?.[1] || 'Terjadi gangguan. Coba lagi.';
 
 export const AppProvider = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState(() => {
-    const saved = localStorage.getItem('user');
-    return saved ? JSON.parse(saved) : null;
-  });
-  const [products, setProducts] = useState([]);
-  const [orders, setOrders] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [cart, setCart] = useState([]);
+  const [favorites, setFavorites] = useState(() => new Set());
+  const [counts, setCounts] = useState(NO_COUNTS);
   const [toast, setToast] = useState(null);
-  const [users, setUsers] = useState([]);
+  const toastTimer = useRef(null);
 
-  const showToast = (msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
-  };
-
-  // Listen for Supabase auth state changes (handles Google OAuth redirect callback)
-  useEffect(() => {
-    const syncGoogleUser = async (session) => {
-      const supaUser = session.user;
-      const token = session.access_token;
-
-      localStorage.setItem('token', token);
-
-      try {
-        const res = await api.post('/auth/google', {
-          name: supaUser.user_metadata?.full_name || supaUser.email.split('@')[0],
-          email: supaUser.email,
-          avatar: supaUser.user_metadata?.avatar_url
-        });
-
-        const userData = res.data.user;
-        localStorage.setItem('user', JSON.stringify(userData));
-        setCurrentUser(userData);
-        showToast(`Selamat datang, ${userData.name}!`);
-      } catch (err) {
-        console.error('Google auth backend error:', err);
-        showToast('Gagal sinkronisasi akun Google');
-      }
-    };
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        if (event === 'SIGNED_IN' && session) {
-          await syncGoogleUser(session);
-        } else if (event === 'SIGNED_OUT') {
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-          setCurrentUser(null);
-          setCart([]);
-        }
-      }
-    );
-
-    // Check existing session on mount — menangani race condition saat OAuth
-    // redirect: session sudah pulih sebelum listener SIGNED_IN terpasang.
-    const initSession = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session && !localStorage.getItem('user')) {
-        await syncGoogleUser(session);
-      }
-    };
-    initSession();
-
-    return () => subscription.unsubscribe();
+  const showToast = useCallback((message) => {
+    clearTimeout(toastTimer.current);
+    setToast(message);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
   }, []);
 
-  // Fetch products on load
+  // Supabase Auth satu-satunya sumber sesi; profil & role diambil dari backend
   useEffect(() => {
-    api.get('/products').then(res => setProducts(res.data)).catch(console.error);
-  }, []);
+    let loadedFor = null;
 
-  // Fetch cart if user logged in
-  useEffect(() => {
-    if (currentUser) {
-      api.get(`/cart/${currentUser.id}`).then(res => setCart(res.data)).catch(console.error);
-    } else {
+    const clear = () => {
+      loadedFor = null;
+      setCurrentUser(null);
       setCart([]);
-    }
-  }, [currentUser]);
+      setFavorites(new Set());
+      setCounts(NO_COUNTS);
+      setAuthReady(true);
+    };
 
-  const login = async (email, password) => {
-    try {
-      const res = await api.post('/auth/login', { email, password });
-      localStorage.setItem('token', res.data.token);
-      localStorage.setItem('user', JSON.stringify(res.data.user));
-      setCurrentUser(res.data.user);
-      showToast(`Selamat datang, ${res.data.user.name}!`);
-      return { success: true, user: res.data.user };
-    } catch (err) {
-      return { success: false, message: err.response?.data?.message || 'Login gagal' };
-    }
-  };
-
-  const loginWithGoogle = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: window.location.origin
+    const loadProfile = async (userId) => {
+      if (loadedFor === userId) return; // SIGNED_IN juga terpicu setiap tab kembali aktif
+      loadedFor = userId;
+      try {
+        const { data } = await api.get('/auth/me');
+        if (loadedFor === userId) setCurrentUser(data.user);
+      } catch (err) {
+        loadedFor = null;
+        showToast(errorMessage(err));
+        if ([401, 403].includes(err.response?.status)) await supabase.auth.signOut();
+      } finally {
+        setAuthReady(true);
       }
+    };
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // Ditunda: memanggil supabase.auth di dalam callback ini bisa membuat deadlock
+      setTimeout(() => (session ? loadProfile(session.user.id) : clear()), 0);
     });
-    if (error) {
-      showToast('Gagal login dengan Google');
-      return { success: false, message: error.message };
+
+    // Login Google yang ditolak kembali dengan pesan error di URL
+    const params = new URLSearchParams(window.location.hash.slice(1) || window.location.search);
+    const urlError = params.get('error_description');
+    if (urlError) {
+      window.history.replaceState(null, '', window.location.pathname);
+      setTimeout(() => showToast(/expired|invalid/i.test(urlError)
+        ? 'Tautan sudah kedaluwarsa. Minta tautan baru.'
+        : authMessage(urlError)), 0);
     }
-    // Redirect happens — onAuthStateChange handles the rest
-    return { success: true };
-  };
+    return () => subscription.unsubscribe();
+  }, [showToast]);
 
-  const register = async (name, email, password, role = 'customer') => {
+  const userId = currentUser?.id;
+
+  const refreshCart = useCallback(async () => {
+    const { data } = await api.get('/cart');
+    setCart(data);
+  }, []);
+
+  const refreshCounts = useCallback(() =>
+    api.get('/notifications/counts').then(res => setCounts(res.data)).catch(() => {}), []);
+
+  useEffect(() => {
+    if (!userId) return;
+    api.get('/cart').then(res => setCart(res.data)).catch(console.error);
+    api.get('/favorites').then(res => setFavorites(new Set(res.data.map(p => p.id)))).catch(console.error);
+    refreshCounts();
+    syncPush(userId).catch(console.error);
+    const timer = setInterval(() => { if (!document.hidden) refreshCounts(); }, 30_000);
+    return () => clearInterval(timer);
+  }, [userId, refreshCounts]);
+
+  // Jalankan aksi; jika gagal tampilkan pesannya dan kembalikan false
+  const attempt = async (action, successMessage) => {
     try {
-      const res = await api.post('/auth/register', { name, email, password, role });
-      localStorage.setItem('token', res.data.token);
-      localStorage.setItem('user', JSON.stringify(res.data.user));
-      setCurrentUser(res.data.user);
-      showToast(`Akun berhasil dibuat!`);
-      return { success: true };
+      const result = await action();
+      if (successMessage) showToast(successMessage);
+      return result ?? true;
     } catch (err) {
-      return { success: false, message: err.response?.data?.message || 'Registrasi gagal' };
-    }
-  };
-
-  const logout = async () => {
-    await supabase.auth.signOut();
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    setCurrentUser(null);
-    setCart([]);
-    showToast('Logout berhasil');
-  };
-
-  const addToCart = async (productId, qty = 1) => {
-    if (!currentUser) { showToast('Login dulu!'); return false; }
-    try {
-      await api.post('/cart', { userId: currentUser.id, productId, qty });
-      const res = await api.get(`/cart/${currentUser.id}`);
-      setCart(res.data);
-      showToast('Ditambahkan ke keranjang!');
-      return true;
-    } catch (err) {
-      showToast('Gagal menambahkan');
+      showToast(errorMessage(err));
       return false;
     }
   };
 
-  const removeFromCart = async (productId) => {
-    try {
-      await api.delete(`/cart?userId=${currentUser.id}&productId=${productId}`);
-      const res = await api.get(`/cart/${currentUser.id}`);
-      setCart(res.data);
-    } catch (err) { console.error(err); }
+  // ── Akun: hasilnya { error } supaya form bisa menampilkan pesan di tempatnya ──
+  const authResult = async (promise) => {
+    const { data, error } = await promise;
+    return error ? { error: authMessage(error.message) } : { data };
   };
-
-  const updateCartQty = async (productId, qty) => {
-    if (qty <= 0) { removeFromCart(productId); return; }
+  const login = (email, password) => authResult(supabase.auth.signInWithPassword({ email, password }));
+  const loginWithGoogle = () => authResult(supabase.auth.signInWithOAuth({
+    provider: 'google',
+    // hd: Google hanya menawarkan akun kampus. Penegakan sebenarnya di trigger database.
+    options: { redirectTo: window.location.origin, queryParams: { hd: 'student.upnjatim.ac.id', prompt: 'select_account' } },
+  }));
+  const register = async (name, email, password) => {
     try {
-      await api.delete(`/cart?userId=${currentUser.id}&productId=${productId}`);
-      await api.post('/cart', { userId: currentUser.id, productId, qty });
-      const res = await api.get(`/cart/${currentUser.id}`);
-      setCart(res.data);
-    } catch (err) { console.error(err); }
-  };
-
-  const clearCart = async () => {
-    try {
-      await api.delete(`/cart/clear/${currentUser.id}`);
-      setCart([]);
-    } catch (err) { console.error(err); }
-  };
-
-  const addProduct = async (productData) => {
-    try {
-      const res = await api.post('/products', productData);
-      setProducts(prevProducts => [res.data, ...prevProducts]);
-      return { success: true };
+      const { data } = await api.post('/auth/check-email', { email });
+      if (!data.allowed) return { error: 'Pakai email mahasiswa UPN, misalnya npm@student.upnjatim.ac.id.' };
     } catch (err) {
-      console.error("Gagal mengunggah barang:", err);
-      showToast(err.response?.data?.message || 'Gagal mengunggah barang ke server.');
-      return { success: false };
+      return { error: errorMessage(err) };
     }
+    return authResult(supabase.auth.signUp({
+      email, password, options: { data: { name }, emailRedirectTo: window.location.origin },
+    }));
+  };
+  const requestPasswordReset = (email) => authResult(supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${window.location.origin}/reset-password`,
+  }));
+  const updatePassword = (password) => authResult(supabase.auth.updateUser({ password }));
+  const logout = async () => {
+    await disconnectPush().catch(console.error); // supaya kabar akun ini tidak muncul untuk pemakai browser berikutnya
+    await supabase.auth.signOut({ scope: 'local' });
+    showToast('Kamu sudah keluar');
   };
 
-  const deleteProduct = async (productId) => {
-    if (!window.confirm('Yakin ingin menghapus barang ini?')) return;
+  const updateProfile = (changes) => attempt(async () => {
+    const { data } = await api.put('/auth/me', changes);
+    setCurrentUser(data.user);
+  }, 'Profil disimpan');
+
+  // ── Keranjang & favorit ──
+  const addToCart = (productId, qty = 1, message = 'Masuk ke keranjang') => attempt(async () => {
+    await api.post('/cart', { productId, qty });
+    await refreshCart();
+  }, message);
+
+  const updateCartQty = (productId, qty) => attempt(async () => {
+    const previous = cart;
+    setCart(items => items.map(i => (i.product_id === productId ? { ...i, qty } : i)));
     try {
-      await api.delete(`/products/${productId}`);
-      setProducts(prevProducts => prevProducts.filter(p => p.id !== productId));
-      showToast('Barang berhasil dihapus!');
+      await api.put(`/cart/${productId}`, { qty });
     } catch (err) {
-      console.error("Gagal menghapus barang:", err);
-      showToast(err.response?.data?.message || 'Gagal menghapus barang.');
+      setCart(previous);
+      throw err;
     }
-  };
+  });
 
-  const placeOrder = async (shippingAddress) => {
-    if (!currentUser || cart.length === 0) return { success: false };
-    const items = cart.map(item => {
-      const p = products.find(pr => pr.id === item.product_id);
-      return { productId: item.product_id, qty: item.qty, name: p?.name, price: p?.price };
+  const removeFromCart = (productId) => attempt(async () => {
+    await api.delete(`/cart/${productId}`);
+    setCart(items => items.filter(i => i.product_id !== productId));
+  });
+
+  const toggleFavorite = (productId) => {
+    const liked = favorites.has(productId);
+    const set = (on) => setFavorites(prev => {
+      const next = new Set(prev);
+      if (on) next.add(productId); else next.delete(productId);
+      return next;
     });
-    const total = items.reduce((s, i) => s + (i.price || 0) * i.qty, 0);
-    try {
-      await api.post('/orders', { userId: currentUser.id, items, total, shippingAddress });
-      await clearCart();
-      showToast('Pesanan berhasil!');
-      return { success: true };
-    } catch (err) {
-      showToast('Gagal membuat pesanan');
-      return { success: false };
-    }
-  };
-
-  const updateOrderStatus = async (orderId, status) => {
-    try {
-      await api.put(`/orders/${orderId}/status`, { status });
-      showToast(`Status diubah ke ${status}`);
-      await fetchOrders();
-    } catch (err) { console.error(err); }
-  };
-
-  const fetchOrders = async () => {
-    try {
-      const res = await api.get('/orders/all');
-      setOrders(res.data);
-    } catch (err) { console.error(err); }
-  };
-
-  const fetchMyOrders = async () => {
-    try {
-      const res = await api.get('/orders/my');
-      setOrders(res.data);
-    } catch (err) { console.error(err); }
-  };
-
-  const fetchSellerOrders = async () => {
-    try {
-      const res = await api.get('/orders/seller');
-      setOrders(res.data);
-    } catch (err) { console.error(err); }
-  };
-
-  const fetchUsers = async () => {
-    try {
-      const res = await api.get('/auth/users');
-      setUsers(res.data);
-    } catch (err) { console.error(err); }
+    set(!liked);
+    return attempt(async () => {
+      try {
+        await (liked ? api.delete(`/favorites/${productId}`) : api.put(`/favorites/${productId}`));
+      } catch (err) {
+        set(liked);
+        throw err;
+      }
+    }, liked ? 'Dihapus dari favorit' : 'Disimpan ke favorit');
   };
 
   const value = {
-    currentUser,
-    setCurrentUser,
-    products,
-    setProducts,
-    cart,
-    setCart,
-    orders,
-    setOrders,
-    users,
-    setUsers,
-    login,
-    loginWithGoogle,
-    register,
-    logout,
-    addToCart,
-    removeFromCart,
-    updateCartQty,
-    clearCart,
-    addProduct,
-    deleteProduct,
-    placeOrder,
-    updateOrderStatus,
-    fetchOrders,
-    fetchMyOrders,
-    fetchSellerOrders,
-    fetchUsers,
-    showToast,
-    toast
+    currentUser, authReady, cart, favorites, counts, toast,
+    showToast, attempt, refreshCart, refreshCounts,
+    login, loginWithGoogle, register, requestPasswordReset, updatePassword, logout, updateProfile,
+    addToCart, updateCartQty, removeFromCart, toggleFavorite,
   };
-
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };
-
-export const useApp = () => useContext(AppContext);

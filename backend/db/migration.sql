@@ -3,6 +3,8 @@
 -- Jalankan SQL ini di Supabase SQL Editor (Dashboard → SQL)
 -- ═══════════════════════════════════════════════════════════════
 
+-- Urutan untuk instalasi baru: migration.sql → 002_flow_jual_beli.sql → 003_stok_barang.sql → 004_storage_foto_produk.sql → 005_marketplace.sql → 006_nego_bayar_sengketa.sql → 007_kurir.sql → 008_pemberitahuan.sql
+
 -- 1. TABEL USERS (terhubung ke Supabase Auth)
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -22,12 +24,15 @@ BEGIN
     NEW.id,
     COALESCE(NEW.raw_user_meta_data->>'name', NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'role', 'customer'),
+    'customer', -- role tidak boleh diambil dari metadata signup
     COALESCE(NEW.raw_user_meta_data->>'avatar', NEW.raw_user_meta_data->>'picture')
   );
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '';
+
+-- Hanya dipanggil oleh trigger, bukan lewat API
+REVOKE ALL ON FUNCTION handle_new_user() FROM PUBLIC, anon, authenticated;
 
 -- Trigger: auto insert user profile
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
@@ -41,13 +46,14 @@ CREATE TABLE IF NOT EXISTS products (
   name TEXT NOT NULL,
   description TEXT,
   price INT NOT NULL,
+  stock INT NOT NULL DEFAULT 1 CHECK (stock >= 0), -- unit yang masih bisa dibeli
   category TEXT,
   size TEXT,
   "condition" TEXT DEFAULT 'Baik',
   images JSONB DEFAULT '[]'::jsonb,
   seller_id UUID REFERENCES users(id) ON DELETE SET NULL,
   seller_name TEXT,
-  status TEXT DEFAULT 'active' CHECK (status IN ('active', 'sold', 'inactive')),
+  status TEXT DEFAULT 'active' CHECK (status IN ('active', 'reserved', 'sold', 'inactive')),
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
@@ -62,7 +68,8 @@ CREATE TABLE IF NOT EXISTS cart_items (
 -- 4. TABEL ORDERS
 CREATE TABLE IF NOT EXISTS orders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  user_id UUID REFERENCES users(id) ON DELETE SET NULL,   -- pembeli
+  seller_id UUID REFERENCES users(id) ON DELETE SET NULL, -- penjual (1 order = 1 penjual)
   items JSONB DEFAULT '[]'::jsonb,
   total INT DEFAULT 0,
   shipping_address TEXT,
@@ -71,21 +78,23 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 
 -- ═══════════════════════════════════════════════════════════════
--- ROW LEVEL SECURITY (RLS) — Optional tapi recommended
--- Kita disable dulu supaya backend pakai service_role key
+-- ROW LEVEL SECURITY (RLS)
+-- Backend memakai service_role key yang otomatis melewati RLS, jadi tidak butuh policy.
+-- Jangan buat policy USING (true) tanpa "TO service_role": itu berlaku untuk semua orang.
 -- ═══════════════════════════════════════════════════════════════
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cart_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
 
--- Policy: service_role (backend) bisa akses semua data
-CREATE POLICY "Service role full access" ON users FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Service role full access" ON products FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Service role full access" ON cart_items FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Service role full access" ON orders FOR ALL USING (true) WITH CHECK (true);
+-- Hapus policy lama yang membuka akses penuh ke siapa pun pemegang anon key
+DROP POLICY IF EXISTS "Service role full access" ON users;
+DROP POLICY IF EXISTS "Service role full access" ON products;
+DROP POLICY IF EXISTS "Service role full access" ON cart_items;
+DROP POLICY IF EXISTS "Service role full access" ON orders;
 
--- Policy: Users bisa baca semua products (public marketplace)
+-- Policy: semua orang bisa baca produk aktif (public marketplace)
+DROP POLICY IF EXISTS "Public read products" ON products;
 CREATE POLICY "Public read products" ON products FOR SELECT USING (status = 'active');
 
 -- ═══════════════════════════════════════════════════════════════
@@ -95,4 +104,5 @@ CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_products_seller ON products(seller_id);
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
+CREATE INDEX IF NOT EXISTS idx_orders_seller ON orders(seller_id);
 CREATE INDEX IF NOT EXISTS idx_cart_user ON cart_items(user_id);

@@ -1,152 +1,124 @@
-import React, { useState, useEffect } from 'react';
-import { useApp } from '../context/AppContext';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import api from '../api/axios';
+import { useApp } from '../context/useApp';
+import useFetch from '../hooks/useFetch';
+import { canCheckPayment } from '../orderRules';
+import { rupiah } from '../utils';
+import OfferList from './OfferList';
+import OrderList from './OrderList';
+import PushPrompt from './ui/PushPrompt';
+import ProductImage from './ui/ProductImage';
+import { Empty, LoadError, Loading } from './ui/States';
+
+const PRODUCT_STATUS = {
+  active: ['Tampil', 'badge-green'],
+  reserved: ['Dipesan', 'badge-gold'],
+  sold: ['Habis', 'badge-red'],
+  inactive: ['Disembunyikan', 'badge-gray'],
+};
+
+// Disimpan saat Enter atau keluar dari kolom
+const StockEditor = ({ product, onSave }) => {
+  const [value, setValue] = useState(String(product.stock));
+  const save = async () => {
+    const stock = Number(value);
+    if (value === '' || !Number.isInteger(stock) || stock < 0 || stock === product.stock || !(await onSave(stock))) setValue(String(product.stock));
+  };
+  return (
+    <label className="flex items-center gap-2 text-sm text-muted">Stok
+      <input type="number" min="0" max="999" value={value} onChange={e => setValue(e.target.value)} onBlur={save}
+        onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} className="input w-20" />
+    </label>
+  );
+};
 
 const SellerDashboard = () => {
-  const { currentUser, products, addProduct, deleteProduct, orders, fetchSellerOrders, showToast } = useApp();
-  const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({ name: '', description: '', price: '', category: '', condition: 'Good', size: 'M', images: [''] });
+  const { attempt, currentUser } = useApp();
+  const products = useFetch('/products/mine');
+  const orders = useFetch('/orders/seller');
+  const offers = useFetch('/offers/seller');
+  const reload = () => { products.reload(); orders.reload(); };
 
-  useEffect(() => {
-    if (currentUser?.role === 'seller' || currentUser?.role === 'admin') fetchSellerOrders();
-  }, [currentUser]);
+  if (products.loading || orders.loading) return <Loading text="Memuat toko..." />;
+  if (products.error || orders.error) return <div className="page"><LoadError message={products.error || orders.error} onRetry={reload} /></div>;
 
-  const myProducts = products.filter(p => p.seller_id === currentUser?.id);
-  const myOrders = orders.filter(o => o.items?.some?.(i => {
-    const p = products.find(pr => pr.id === i.product_id);
-    return p?.seller_id === currentUser?.id;
-  }));
-
-  if (!currentUser || currentUser.role !== 'seller') {
-    return (
-      <div className="min-h-screen bg-bg-custom flex items-center justify-center px-6 pt-20 pb-16 font-sans">
-        <div className="text-center max-w-md animate-fade-up">
-          <div className="w-20 h-20 bg-white rounded-2xl border border-gray-100/80 flex items-center justify-center mx-auto mb-6 shadow-soft animate-float">
-            <i className="fa-solid fa-store text-2xl text-gray-300"></i>
-          </div>
-          <h2 className="text-2xl font-extrabold text-ink mb-2">Akses Khusus Penjual</h2>
-          <p className="text-gray-500 mb-8">Halaman ini hanya untuk akun penjual.</p>
-          <Link to="/" className="btn-primary">
-            <i className="fa-solid fa-arrow-left"></i>
-            Kembali
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  const handleAddProduct = async () => {
-    if (!formData.name || !formData.price) { showToast('Lengkapi data!'); return; }
-    await addProduct({ ...formData, price: parseInt(formData.price), seller_id: currentUser.id, seller_name: currentUser.name, status: 'active' });
-    setShowForm(false);
-    setFormData({ name: '', description: '', price: '', category: '', condition: 'Good', size: 'M', images: [''] });
+  const change = async (p, changes, message) => {
+    const ok = await attempt(() => api.put(`/products/${p.id}`, changes), message);
+    products.reload();
+    return ok;
+  };
+  const remove = async (p) => {
+    if (!window.confirm(`Hapus "${p.name}"? Tindakan ini tidak bisa dibatalkan.`)) return;
+    if (await attempt(() => api.delete(`/products/${p.id}`), 'Barang dihapus')) products.reload();
   };
 
-  const categories = ['Aksesori & Gadget', 'Buku & Alat Tulis', 'Elektronik', 'Fashion', 'Alat Kuliah', 'Perabot Kos'];
-
-  const stats = [
-    { label: 'Produk Saya', value: myProducts.length, icon: 'fa-box', class: 'stat-green' },
-    { label: 'Pesanan Masuk', value: myOrders.length, icon: 'fa-clipboard-list', class: 'stat-yellow' },
-    { label: 'Terjual', value: myOrders.filter(o => o.status === 'delivered').length, icon: 'fa-check', class: 'stat-blue' },
-    { label: 'Total Pendapatan', value: `Rp ${myOrders.filter(o => o.status === 'delivered').reduce((s, o) => s + (o.total || 0), 0).toLocaleString('id-ID')}`, icon: 'fa-money-bill', class: 'stat-purple' },
-  ];
+  const done = orders.data.filter(o => o.status === 'delivered');
+  const waiting = orders.data.filter(o => o.status === 'pending' || canCheckPayment(o, 'seller')).length;
+  const missing = [!currentUser.phone && 'nomor WhatsApp', !currentUser.payment_info && 'rekening atau e-wallet', !currentUser.pickup_address && 'alamat jemput'].filter(Boolean);
 
   return (
-    <div className="min-h-screen bg-bg-custom pt-20 md:pt-[140px] pb-24 font-sans">
-      <div className="max-w-5xl mx-auto px-5 md:px-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-extrabold text-ink tracking-tight">Dashboard Penjual</h1>
-          <p className="text-gray-400 text-sm mt-1 font-medium">Kelola produk dan pesananmu</p>
+    <div className="page max-w-4xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="page-title">Toko saya</h1>
+          <p className="text-sm text-muted mt-1">
+            {done.length > 0 ? `${done.length} pesanan selesai, total ${rupiah(done.reduce((s, o) => s + o.total, 0))}. ` : ''}
+            <Link to={`/toko/${currentUser.id}`} className="link">Lihat tampilan toko</Link>
+          </p>
         </div>
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-8">
-          {stats.map((stat, i) => (
-            <div key={i} className={`${stat.class} rounded-2xl p-4 md:p-5 border animate-fade-up hover:-translate-y-1 transition-all duration-300`}
-              style={{ animationDelay: `${i * 0.08}s`, animationFillMode: 'both' }}>
-              <div className="w-10 h-10 rounded-xl bg-white/80 flex items-center justify-center mb-3 shadow-sm">
-                <i className={`fa-solid ${stat.icon} text-primary text-sm`}></i>
-              </div>
-              <p className="text-lg md:text-xl font-extrabold text-ink">{stat.value}</p>
-              <p className="text-xs text-gray-500 mt-0.5 font-medium">{stat.label}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100/80 shadow-soft mb-8 relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
-          <div className="flex items-center justify-between mb-5">
-            <div>
-              <h2 className="text-lg font-extrabold text-ink">Produk Saya</h2>
-              <p className="text-xs text-gray-400 mt-0.5">{myProducts.length} barang</p>
-            </div>
-            <button onClick={() => setShowForm(!showForm)} className="text-white py-2.5 px-5 rounded-xl font-bold text-xs transition-all shadow-sm flex items-center gap-2 hover:opacity-90"
-              style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)' }}>
-              <i className="fa-solid fa-plus"></i>
-              {showForm ? 'Tutup' : 'Tambah'}
-            </button>
-          </div>
-
-          {showForm && (
-            <div className="mb-6 p-4 bg-gray-50/80 rounded-2xl space-y-3 animate-fade-up">
-              <input type="text" placeholder="Nama barang" value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} className="input-field-alt text-sm" />
-              <div className="grid grid-cols-2 gap-3">
-                <select value={formData.category} onChange={e => setFormData({...formData, category: e.target.value})} className="input-field-alt text-sm">
-                  <option value="">Kategori</option>
-                  {categories.map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <input type="text" placeholder="Harga" value={formData.price} onChange={e => setFormData({...formData, price: e.target.value})} className="input-field-alt text-sm" />
-              </div>
-              <textarea placeholder="Deskripsi" value={formData.description} onChange={e => setFormData({...formData, description: e.target.value})} rows={3} className="input-field-alt text-sm resize-none" />
-              <button onClick={handleAddProduct} className="w-full text-white py-3 rounded-2xl font-bold text-sm transition-all hover:opacity-90"
-                style={{ background: 'linear-gradient(135deg, #486C26, #2F4A1A)' }}>Simpan Produk</button>
-            </div>
-          )}
-
-          {myProducts.length > 0 ? (
-            <div className="space-y-3">
-              {myProducts.map(p => (
-                <div key={p.id} className="flex items-center gap-4 p-3 bg-gray-50/80 rounded-xl hover:bg-gray-50 transition-all group">
-                  <div className="w-14 h-14 rounded-xl bg-gray-200/80 overflow-hidden flex-shrink-0">
-                    <img src={p.images?.[0] || ''} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-sm text-ink truncate">{p.name}</p>
-                    <p className="text-xs text-gray-400">Rp {p.price?.toLocaleString('id-ID')} &middot; {p.status}</p>
-                  </div>
-                  <button onClick={() => deleteProduct(p.id)} className="text-red-400 hover:text-red-600 text-sm px-3 py-1.5 rounded-lg hover:bg-red-50/80 transition-all opacity-0 group-hover:opacity-100">
-                    <i className="fa-solid fa-trash-can"></i>
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-gray-400 text-center py-8">Belum ada produk. Klik "Tambah" untuk mulai menjual.</p>
-          )}
-        </div>
-
-        <div className="bg-white rounded-2xl p-5 md:p-6 border border-gray-100/80 shadow-soft relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #C9A44C, #486C26, #C9A44C)' }}></div>
-          <div className="mb-5">
-            <h2 className="text-lg font-extrabold text-ink">Pesanan Masuk</h2>
-            <p className="text-xs text-gray-400 mt-0.5">{myOrders.length} pesanan</p>
-          </div>
-          {myOrders.length > 0 ? (
-            <div className="space-y-3">
-              {myOrders.map(o => (
-                <div key={o.id} className="flex items-center justify-between p-3 bg-gray-50/80 rounded-xl hover:bg-gray-50 transition-all">
-                  <div>
-                    <p className="text-sm font-bold text-ink">#{o.id?.slice(0, 8)}</p>
-                    <p className="text-xs text-gray-400">Rp {o.total?.toLocaleString('id-ID')}</p>
-                  </div>
-                  <span className="badge-yellow text-[10px]">{o.status}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-gray-400 text-center py-8">Belum ada pesanan masuk.</p>
-          )}
-        </div>
+        <Link to="/jual" className="btn-gold"><i className="fa-solid fa-plus" aria-hidden="true"></i>Jual barang</Link>
       </div>
+      {missing.length > 0 && (
+        <p className="card border-gold p-4 mt-5 text-sm">Lengkapi {missing.join(', ')} di profil supaya kamu bisa menerima semua jenis pesanan. <Link to="/profile" className="link">Buka profil</Link></p>
+      )}
+
+      <PushPrompt className="mt-5" text="Pesanan batal otomatis jika tidak dijawab 3 hari. Nyalakan supaya kamu langsung tahu, walau website ditutup." />
+
+      {offers.data?.length > 0 && (
+        <section className="mt-8" aria-labelledby="tawaran">
+          <h2 id="tawaran" className="section-title mb-4">Tawaran harga</h2>
+          <OfferList offers={offers.data} view="seller" onChanged={offers.reload} />
+        </section>
+      )}
+
+      <section className="mt-8" aria-labelledby="masuk">
+        <h2 id="masuk" className="section-title mb-4">Pesanan masuk {waiting > 0 && <span className="badge-gold ml-1 align-middle">{waiting} perlu dijawab</span>}</h2>
+        <OrderList orders={orders.data} view="seller" onChanged={reload}
+          empty={<p className="card p-6 text-sm text-muted text-center">Tidak ada pesanan di sini. Kamu akan dapat notifikasi saat ada yang memesan.</p>} />
+      </section>
+
+      <section className="mt-10" aria-labelledby="barang">
+        <h2 id="barang" className="section-title mb-4">Barang saya ({products.data.length})</h2>
+        {products.data.length === 0
+          ? <Empty icon="fa-tag" title="Belum ada barang" text="Foto barangmu, isi harga, dan barang langsung tampil di katalog." to="/jual" action="Jual barang pertama" />
+          : (
+            <ul className="card divide-y divide-line">
+              {products.data.map(p => {
+                const [label, badge] = PRODUCT_STATUS[p.status];
+                const hidden = p.status === 'inactive';
+                return (
+                  <li key={p.id} className="p-4 flex flex-wrap items-center gap-3">
+                    <ProductImage src={p.images?.[0]} className="w-16 h-16 rounded-lg shrink-0" />
+                    <div className="flex-1 min-w-40">
+                      <Link to={`/product/${p.id}`} className="text-sm font-medium line-clamp-2 hover:underline">{p.name}</Link>
+                      <p className="flex flex-wrap items-center gap-2 mt-1"><span className="price text-sm">{rupiah(p.price)}</span><span className={badge}>{label}</span></p>
+                    </div>
+                    <StockEditor key={p.stock} product={p} onSave={stock => change(p, { stock }, 'Stok disimpan')} />
+                    <div className="flex ml-auto">
+                      <Link to={`/jual/${p.id}`} className="btn-icon" aria-label={`Ubah ${p.name}`} title="Ubah"><i className="fa-solid fa-pen" aria-hidden="true"></i></Link>
+                      <button onClick={() => change(p, { status: hidden ? 'active' : 'inactive' }, hidden ? 'Barang ditampilkan' : 'Barang disembunyikan')}
+                        className="btn-icon" aria-label={`${hidden ? 'Tampilkan' : 'Sembunyikan'} ${p.name}`} title={hidden ? 'Tampilkan' : 'Sembunyikan'}>
+                        <i className={`fa-solid ${hidden ? 'fa-eye' : 'fa-eye-slash'}`} aria-hidden="true"></i>
+                      </button>
+                      <button onClick={() => remove(p)} className="btn-icon hover:text-red-700" aria-label={`Hapus ${p.name}`} title="Hapus"><i className="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+      </section>
     </div>
   );
 };

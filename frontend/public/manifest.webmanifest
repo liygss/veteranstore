@@ -1,0 +1,16 @@
+{
+  "name": "Veteran Store",
+  "short_name": "Veteran Store",
+  "description": "Jual beli antar mahasiswa UPN Veteran Jawa Timur",
+  "lang": "id",
+  "id": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F5F1",
+  "theme_color": "#2A4A18",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
