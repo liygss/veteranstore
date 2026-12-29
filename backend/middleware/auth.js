@@ -1,56 +1,28 @@
 import supabase from '../db/connection.js';
+import { httpError, unwrap } from '../utils/http.js';
 
-// Middleware: verify Supabase JWT token dari Authorization header
-export const requireAuth = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'Token tidak ditemukan' });
-  }
+const loadUser = async (req) => {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme !== 'Bearer' || !token) return null;
 
-  const token = authHeader.split(' ')[1];
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) return null;
 
-  try {
-    const { data: { user }, error } = await supabase.auth.getUser(token);
-    if (error || !user) {
-      return res.status(401).json({ message: 'Token tidak valid' });
-    }
-
-    // Ambil profile dari tabel users
-    const { data: profile } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', user.id)
-      .single();
-
-    req.user = profile || { id: user.id, email: user.email, role: 'customer' };
-    next();
-  } catch (err) {
-    return res.status(401).json({ message: 'Autentikasi gagal' });
-  }
+  return unwrap(await supabase.from('users').select('*').eq('id', data.user.id).maybeSingle());
 };
 
-// Middleware: optional auth (tidak wajib login tapi jika login, attach user)
-export const optionalAuth = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return next();
-  }
-
-  const token = authHeader.split(' ')[1];
-
-  try {
-    const { data: { user } } = await supabase.auth.getUser(token);
-    if (user) {
-      const { data: profile } = await supabase
-        .from('users')
-        .select('*')
-        .eq('id', user.id)
-        .single();
-      req.user = profile;
-    }
-  } catch (err) {
-    // Silent fail — user tetap null
-  }
-
+export const requireAuth = async (req, res, next) => {
+  req.user = await loadUser(req);
+  if (!req.user) throw httpError(401, 'Sesi berakhir. Silakan masuk lagi.');
+  if (req.user.suspended_at) throw httpError(403, 'Akunmu sedang dinonaktifkan admin.');
   next();
 };
+
+// Tidak wajib login; req.user terisi jika tokennya valid
+export const optionalAuth = async (req, res, next) => {
+  req.user = await loadUser(req);
+  next();
+};
+
+export const requireAdmin = (req, res, next) =>
+  next(req.user?.role === 'admin' ? undefined : httpError(403, 'Akses ditolak'));

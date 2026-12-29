@@ -1,120 +1,159 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import api from '../api/axios';
+import { useApp } from '../context/useApp';
+import useFetch from '../hooks/useFetch';
+import { errorMessage, formatTime, rupiah } from '../utils';
+import Avatar from './ui/Avatar';
+import ProductImage from './ui/ProductImage';
+import { LoadError, Loading } from './ui/States';
 
-const Chat = () => {
-  const { currentUser, showToast } = useApp();
-  const [messages, setMessages] = useState([
-    { id: 1, sender: 'Veteran Store', text: 'Halo! Selamat datang di Veteran Store. Ada yang bisa kami bantu?', time: '09:00', isMine: false }
-  ]);
-  const [input, setInput] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
-  const messagesEndRef = useRef(null);
+const POLL_MS = 4000;
+
+// Gabungkan tanpa duplikat: pesan sendiri bisa datang dari POST dan dari polling
+const merge = (current, incoming) => {
+  const known = new Set(current.map(m => m.id));
+  const fresh = incoming.filter(m => !known.has(m.id));
+  return fresh.length ? [...current, ...fresh].sort((a, b) => a.id - b.id) : current;
+};
+
+const ProductSnippet = ({ product }) => (
+  <Link to={`/product/${product.id}`} className="flex items-center gap-2 bg-white text-ink rounded-lg p-2 mb-2 border border-line">
+    <ProductImage src={product.images?.[0]} className="w-10 h-10 rounded shrink-0" />
+    <span className="min-w-0 text-xs"><span className="block truncate font-medium">{product.name}</span><span className="price">{rupiah(product.price)}</span></span>
+  </Link>
+);
+
+const Thread = ({ partnerId, onActivity }) => {
+  const { currentUser, refreshCounts, attempt } = useApp();
+  const [params, setParams] = useSearchParams();
+  const productId = params.get('product');
+  const { data: attached } = useFetch(productId ? `/products/${productId}` : null);
+  const [partner, setPartner] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [error, setError] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const list = useRef(null);
+  const lastId = useRef(0);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isTyping]);
+    let cancelled = false;
+    let timer;
+    const poll = async () => {
+      if (!document.hidden || lastId.current === 0) {
+        try {
+          const { data } = await api.get(`/chat/${partnerId}?after=${lastId.current}`);
+          if (cancelled) return;
+          setPartner(data.partner);
+          setError(null);
+          if (data.messages.length > 0) {
+            lastId.current = Math.max(lastId.current, data.messages.at(-1).id);
+            setMessages(current => merge(current, data.messages));
+            refreshCounts();
+            onActivity();
+          }
+        } catch (err) {
+          if (!cancelled) setError(errorMessage(err));
+        }
+      }
+      if (!cancelled) timer = setTimeout(poll, POLL_MS);
+    };
+    poll();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [partnerId, refreshCounts, onActivity]);
 
-  const handleSend = () => {
-    if (!input.trim()) return;
-    setMessages(prev => [...prev, { id: Date.now(), sender: currentUser?.name || 'Saya', text: input.trim(), time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }), isMine: true }]);
-    setInput('');
-    setIsTyping(true);
-    setTimeout(() => {
-      setIsTyping(false);
-      setMessages(prev => [...prev, { id: Date.now(), sender: 'Veteran Store', text: 'Terima kasih pesannya! Kami akan segera membalas. 😊', time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }), isMine: false }]);
-    }, 1500);
+  const newest = messages.at(-1)?.id;
+  useEffect(() => { list.current?.scrollTo(0, list.current.scrollHeight); }, [newest]);
+
+  const send = async (e) => {
+    e.preventDefault();
+    const body = draft.trim();
+    if (!body || sending) return;
+    setSending(true);
+    // lastId sengaja tidak dimajukan: pesan lawan bicara yang masuk bersamaan tetap terambil polling
+    const ok = await attempt(async () => {
+      const { data } = await api.post(`/chat/${partnerId}`, { body, productId: attached?.id });
+      setMessages(current => merge(current, [data]));
+      setDraft('');
+      if (productId) setParams({}, { replace: true });
+      onActivity();
+    });
+    setSending(false);
+    return ok;
   };
 
-  if (!currentUser) {
-    return (
-      <div className="min-h-screen bg-bg-custom flex items-center justify-center px-6 pt-20 pb-16 font-sans">
-        <div className="text-center max-w-md animate-fade-up">
-          <div className="w-20 h-20 bg-white rounded-2xl border border-gray-100/80 flex items-center justify-center mx-auto mb-6 shadow-soft animate-float">
-            <i className="fa-solid fa-comment-dots text-2xl text-gray-300"></i>
-          </div>
-          <h2 className="text-2xl font-extrabold text-ink mb-2">Login Diperlukan</h2>
-          <p className="text-gray-500 mb-8">Masuk untuk menggunakan chat.</p>
-          <Link to="/login" className="btn-primary">
-            <i className="fa-solid fa-arrow-right-to-bracket"></i>
-            Masuk
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  if (!partner) return error ? <LoadError message={error} /> : <Loading text="Memuat percakapan..." />;
 
   return (
-    <div className="min-h-screen bg-bg-custom pt-20 md:pt-[140px] pb-24 font-sans">
-      <div className="max-w-3xl mx-auto px-5 md:px-8">
-        <div className="mb-6">
-          <h1 className="text-3xl font-extrabold text-ink tracking-tight">Chat</h1>
-          <p className="text-gray-400 text-sm mt-1 font-medium">Hubungi penjual atau tim Veteran Store</p>
+    <div className="card flex flex-col h-[calc(100dvh-11rem)] md:h-[calc(100dvh-15rem)] min-h-80">
+      <header className="flex items-center gap-3 p-3 border-b border-line">
+        <Link to="/chat" className="btn-icon md:hidden" aria-label="Kembali ke daftar chat"><i className="fa-solid fa-arrow-left" aria-hidden="true"></i></Link>
+        <Avatar user={partner} />
+        <div className="min-w-0">
+          <Link to={`/toko/${partner.id}`} className="font-semibold text-sm hover:underline block truncate">{partner.name}</Link>
+          {partner.faculty && <p className="text-xs text-muted">{partner.faculty}</p>}
         </div>
-
-        <div className="bg-white rounded-2xl border border-gray-100/80 shadow-soft overflow-hidden">
-          <div className="flex items-center gap-3 p-4 border-b border-gray-100/80 relative overflow-hidden" style={{ background: 'linear-gradient(135deg, rgba(72,108,38,0.05), rgba(201,164,76,0.05))' }}>
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-extrabold text-sm flex-shrink-0 shadow-sm relative"
-              style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)' }}>
-              VS
-              <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white" style={{ background: 'linear-gradient(135deg, #22C55E, #16A34A)', boxShadow: '0 0 8px rgba(34,197,94,0.5)' }}></div>
-            </div>
-            <div>
-              <p className="font-bold text-sm text-ink">Veteran Store</p>
-              <p className="text-[10px] font-medium flex items-center gap-1" style={{ color: '#22C55E' }}>
-                <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: '#22C55E', boxShadow: '0 0 6px rgba(34,197,94,0.5)' }}></span>
-                Online
-              </p>
-            </div>
-          </div>
-
-          <div className="h-[400px] overflow-y-auto p-4 md:p-6 space-y-4" style={{ background: 'linear-gradient(180deg, rgba(250,251,250,0.5), rgba(255,255,255,0))' }}>
-            {messages.map(msg => (
-              <div key={msg.id} className={`flex ${msg.isMine ? 'justify-end' : 'justify-start'} animate-fade-up`}>
-                <div className={`max-w-[80%] md:max-w-[60%] p-3.5 ${msg.isMine ? 'chat-bubble-mine' : 'chat-bubble-other'}`}>
-                  <p className="text-sm leading-relaxed">{msg.text}</p>
-                  <p className={`text-[10px] mt-1.5 font-medium ${msg.isMine ? 'text-white/45' : 'text-gray-400'}`}>{msg.time}</p>
-                </div>
+      </header>
+      <div ref={list} role="log" aria-label="Pesan" tabIndex={0} className="flex-1 overflow-y-auto p-4 space-y-3">
+        {messages.length === 0 && <p className="text-sm text-muted text-center py-8">Belum ada pesan. Tanyakan kondisi barang atau tempat ketemuan.</p>}
+        {messages.map(m => {
+          const mine = m.sender_id === currentUser.id;
+          return (
+            <div key={m.id} className={`flex ${mine ? 'justify-end' : ''}`}>
+              <div className={`max-w-[80%] rounded-xl px-3.5 py-2.5 text-sm ${mine ? 'bg-primary-dark text-white' : 'bg-bg-custom'}`}>
+                {m.product && <ProductSnippet product={m.product} />}
+                <p className="whitespace-pre-wrap wrap-anywhere">{m.body}</p>
+                <p className={`text-xs mt-1 ${mine ? 'text-white/75' : 'text-muted'}`}>{formatTime(m.created_at)}</p>
               </div>
-            ))}
-            {isTyping && (
-              <div className="flex justify-start animate-fade-up">
-                <div className="chat-bubble-other px-4 py-3">
-                  <div className="flex items-center gap-1.5">
-                    <span className="typing-dot"></span>
-                    <span className="typing-dot"></span>
-                    <span className="typing-dot"></span>
-                  </div>
-                </div>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          <div className="p-4 border-t border-gray-100/80">
-            <div className="flex items-center gap-3">
-              <input
-                type="text"
-                placeholder="Ketik pesan..."
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                className="flex-1 bg-gray-50/80 border border-gray-200/60 rounded-2xl px-5 py-3 text-sm outline-none focus:bg-white focus:border-primary transition-all"
-                style={{ boxShadow: 'none' }}
-                onFocus={e => e.currentTarget.style.boxShadow = '0 0 0 4px rgba(72,108,38,0.08)'}
-                onBlur={e => e.currentTarget.style.boxShadow = 'none'}
-              />
-              <button
-                onClick={handleSend}
-                className="w-11 h-11 text-white rounded-2xl hover:opacity-90 transition-all flex items-center justify-center flex-shrink-0 active:scale-95"
-                style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 4px 15px -3px rgba(22,33,15,0.4)' }}
-                onMouseEnter={e => e.currentTarget.style.boxShadow = '0 6px 20px -3px rgba(72,108,38,0.4), 0 0 15px rgba(201,164,76,0.15)'}
-                onMouseLeave={e => e.currentTarget.style.boxShadow = '0 4px 15px -3px rgba(22,33,15,0.4)'}>
-                <i className="fa-solid fa-paper-plane"></i>
-              </button>
             </div>
-          </div>
+          );
+        })}
+      </div>
+      {error && <p role="alert" className="text-xs text-red-800 bg-red-50 px-4 py-2">{error} Mencoba lagi...</p>}
+      <form onSubmit={send} className="p-3 border-t border-line">
+        {attached && <ProductSnippet product={attached} />}
+        <div className="flex gap-2">
+          <input value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} aria-label="Tulis pesan" placeholder="Tulis pesan" autoComplete="off" className="input flex-1" />
+          <button disabled={!draft.trim() || sending} className="btn-primary px-4" aria-label="Kirim"><i className="fa-solid fa-paper-plane" aria-hidden="true"></i></button>
         </div>
+      </form>
+    </div>
+  );
+};
+
+const Chat = () => {
+  const { partnerId } = useParams();
+  const { currentUser } = useApp();
+  const { data, loading, error, reload } = useFetch('/chat');
+
+  return (
+    <div className="page">
+      <h1 className={`page-title mb-5 ${partnerId ? 'hidden md:block' : ''}`}>Chat</h1>
+      <div className="grid md:grid-cols-[300px_1fr] gap-4 items-start">
+        <div className={partnerId ? 'hidden md:block' : ''}>
+          {loading ? <Loading /> : error ? <LoadError message={error} onRetry={reload} /> : data.length === 0 ? (
+            <p className="card p-5 text-sm text-muted">Belum ada percakapan. Buka halaman barang lalu tekan &ldquo;Chat&rdquo; untuk bertanya ke penjual.</p>
+          ) : (
+            <ul className="card divide-y divide-line overflow-hidden">
+              {data.map(c => (
+                <li key={c.id}>
+                  <Link to={`/chat/${c.partner_id}`} aria-current={partnerId === c.partner_id ? 'page' : undefined}
+                    className={`flex items-center gap-3 p-3 ${partnerId === c.partner_id ? 'bg-primary-light' : 'hover:bg-bg-custom'}`}>
+                    <Avatar user={{ name: c.partner_name, avatar: c.partner_avatar }} className="w-10 h-10 text-sm" />
+                    <span className="flex-1 min-w-0 text-sm">
+                      <span className="flex justify-between gap-2"><span className="font-semibold truncate">{c.partner_name}</span><span className="text-xs text-muted shrink-0">{formatTime(c.last_message_at)}</span></span>
+                      <span className={`block truncate ${c.unread > 0 ? 'font-semibold' : 'text-muted'}`}>{c.last_sender === currentUser.id && 'Kamu: '}{c.last_body}</span>
+                    </span>
+                    {c.unread > 0 && partnerId !== c.partner_id && <span className="badge bg-red-700 text-white">{c.unread}</span>}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {partnerId ? <Thread key={partnerId} partnerId={partnerId} onActivity={reload} />
+          : <p className="hidden md:block card p-10 text-sm text-muted text-center">Pilih percakapan untuk membaca pesannya.</p>}
       </div>
     </div>
   );

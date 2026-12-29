@@ -1,214 +1,213 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import { useApp } from '../context/AppContext';
-import Reveal from './ui/Reveal';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../api/axios';
+import { useApp } from '../context/useApp';
+import useFetch from '../hooks/useFetch';
+import { formatDate, formatDateTime, productsUrl, rupiah } from '../utils';
+import Avatar from './ui/Avatar';
+import FavoriteButton from './ui/FavoriteButton';
+import Modal from './ui/Modal';
+import PriceModal from './ui/PriceModal';
+import ProductImage from './ui/ProductImage';
+import PushPrompt from './ui/PushPrompt';
+import QtyInput from './ui/QtyInput';
+import { Empty, LoadError, Loading } from './ui/States';
+
+const ReportModal = ({ productId, onClose }) => {
+  const { attempt } = useApp();
+  const [reason, setReason] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    if (await attempt(() => api.post(`/products/${productId}/report`, { reason }), 'Laporan terkirim ke admin')) onClose();
+  };
+  return (
+    <Modal title="Laporkan barang" onClose={onClose}>
+      <form onSubmit={submit}>
+        <label htmlFor="reason" className="label">Apa masalahnya?</label>
+        <textarea id="reason" required maxLength={500} rows={4} value={reason} onChange={e => setReason(e.target.value)} className="input"
+          placeholder="Misalnya: barang palsu, penipuan, atau dilarang dijual" />
+        <button className="btn-danger w-full mt-4">Kirim laporan</button>
+      </form>
+    </Modal>
+  );
+};
+
+const OFFER_TEXT = {
+  pending: 'Menunggu jawaban penjual.',
+  countered: 'Harga balasan dari penjual.',
+  accepted: 'Disetujui penjual. Harga ini otomatis dipakai saat kamu memesan.',
+  rejected: 'Ditolak penjual. Kamu bisa menawar lagi dengan harga lain.',
+};
+
+const Offer = ({ product, onChanged, loginFirst }) => {
+  const { attempt, currentUser, refreshCart } = useApp();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const offer = product.my_offer;
+  const canOffer = product.negotiable && (!offer || ['countered', 'rejected'].includes(offer.status));
+
+  const send = async (price) => {
+    const ok = await attempt(() => api.post('/offers', { productId: product.id, price }), 'Tawaran terkirim ke penjual');
+    if (ok) onChanged();
+    return ok;
+  };
+  const answer = async (action) => {
+    setBusy(true);
+    await attempt(() => api.put(`/offers/${offer.id}`, { action }), action === 'accept' ? 'Harga disetujui' : 'Harga ditolak');
+    refreshCart().catch(console.error);
+    setBusy(false);
+    onChanged();
+  };
+
+  if (!offer && !canOffer) return null;
+  return (
+    <>
+      {offer && (
+        <div className="card p-4 text-sm">
+          <p><span className="text-muted">Tawaran:</span> <span className="price">{rupiah(offer.price)}</span> <span className="text-muted">per barang</span></p>
+          <p className="mt-1">{OFFER_TEXT[offer.status]}{offer.status === 'accepted' && ` Berlaku sampai ${formatDateTime(offer.expires_at)}.`}</p>
+          {offer.status === 'countered' && (
+            <div className="flex gap-2 mt-3">
+              <button disabled={busy} onClick={() => answer('reject')} className="btn-danger px-4">Tolak</button>
+              <button disabled={busy} onClick={() => answer('accept')} className="btn-primary px-4">Setuju {rupiah(offer.price)}</button>
+            </div>
+          )}
+        </div>
+      )}
+      {canOffer && <button onClick={() => (currentUser ? setOpen(true) : loginFirst())} className="btn-outline w-full"><i className="fa-solid fa-hand-holding-dollar" aria-hidden="true"></i>{offer ? 'Tawar lagi' : 'Tawar harga'}</button>}
+      {open && <PriceModal title="Tawar harga" label="Tawaranmu (Rp per barang)" hint={`Harga sekarang ${rupiah(product.price)}. Kalau disetujui, harganya berlaku 48 jam.`}
+        submitLabel="Kirim tawaran" onSubmit={send} onClose={() => setOpen(false)} />}
+    </>
+  );
+};
+
+const Detail = ({ product, onChanged }) => {
+  const navigate = useNavigate();
+  const { cart, addToCart, currentUser, showToast } = useApp();
+  const [image, setImage] = useState(0);
+  const [qty, setQty] = useState(1);
+  const [reporting, setReporting] = useState(false);
+
+  const { seller, seller_stats: stats } = product;
+  const isMine = !!currentUser && currentUser.id === product.seller_id;
+  const inCart = cart.find(i => i.product_id === product.id)?.qty || 0;
+  const available = product.status === 'active';
+  const maxQty = Math.max(0, product.stock - inCart);
+  const loginFirst = () => navigate(`/login?next=/product/${product.id}`);
+
+  const add = async () => {
+    if (!currentUser) return loginFirst();
+    if (await addToCart(product.id, qty)) setQty(1);
+  };
+  const buyNow = async () => {
+    if (!currentUser) return loginFirst();
+    if (inCart > 0 || await addToCart(product.id, qty, null)) navigate(`/cart?buy=${product.id}`);
+  };
+  const share = async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: product.name, url: window.location.href });
+      else {
+        await navigator.clipboard.writeText(window.location.href);
+        showToast('Tautan disalin');
+      }
+    } catch { /* pengguna membatalkan */ }
+  };
+
+  return (
+    <div className="page">
+      <nav aria-label="Lokasi" className="text-sm text-muted mb-4 truncate">
+        <Link to="/products" className="hover:underline">Semua barang</Link>
+        <span aria-hidden="true"> / </span>
+        <Link to={productsUrl({ category: product.category })} className="hover:underline">{product.category}</Link>
+      </nav>
+
+      <div className="grid md:grid-cols-2 gap-6 lg:gap-10">
+        <div>
+          <ProductImage key={image} src={product.images[image]} alt={product.name} className="w-full aspect-square rounded-xl border border-line" />
+          {product.images.length > 1 && (
+            <div className="flex gap-2 mt-3 overflow-x-auto p-1">
+              {product.images.map((src, i) => (
+                <button key={src} onClick={() => setImage(i)} aria-label={`Lihat foto ${i + 1}`} aria-pressed={i === image}
+                  className={`shrink-0 rounded-lg overflow-hidden border-2 ${i === image ? 'border-primary' : 'border-transparent'}`}>
+                  <ProductImage src={src} className="w-16 h-16" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <h1 className="text-xl md:text-2xl font-bold leading-snug wrap-anywhere">{product.name}</h1>
+          <p className="price text-3xl text-primary-dark mt-3">{rupiah(product.price)}</p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm mt-4">
+            <dt className="text-muted">Kondisi</dt><dd className="font-medium">{product.condition}</dd>
+            {product.size && <><dt className="text-muted">Ukuran</dt><dd className="font-medium">{product.size}</dd></>}
+            <dt className="text-muted">Stok</dt><dd className="font-medium">{product.stock > 0 ? product.stock : 'Habis'}{inCart > 0 && ` (${inCart} di keranjangmu)`}</dd>
+            {product.sold_count > 0 && <><dt className="text-muted">Terjual</dt><dd className="font-medium">{product.sold_count}</dd></>}
+            {seller?.self_delivery && <><dt className="text-muted">Antar</dt><dd className="font-medium">Bisa diantar penjual, {seller.delivery_fee > 0 ? `ongkir ${rupiah(seller.delivery_fee)}` : 'gratis ongkir'}</dd></>}
+            <dt className="text-muted">Dipasang</dt><dd className="font-medium">{formatDate(product.created_at)}</dd>
+          </dl>
+
+          <div className="mt-6 space-y-3">
+            {isMine ? (
+              <>
+                <Link to={`/jual/${product.id}`} className="btn-primary w-full"><i className="fa-solid fa-pen" aria-hidden="true"></i>Ubah barang ini</Link>
+                <PushPrompt text="Barangmu sudah tampil. Nyalakan notifikasi supaya kamu tahu saat ada yang chat, menawar, atau memesan." />
+              </>
+            ) : !available ? (
+              <p className="card p-4 text-sm font-medium text-center">Stok barang ini sedang habis. Simpan ke favorit untuk dicek lagi nanti.</p>
+            ) : (
+              <>
+                {maxQty > 1 && <div className="flex items-center gap-3"><span className="text-sm font-semibold">Jumlah</span><QtyInput value={Math.min(qty, maxQty)} max={maxQty} onChange={setQty} /></div>}
+                <div className="flex gap-3">
+                  <button onClick={add} disabled={maxQty === 0} className="btn-outline flex-1"><i className="fa-solid fa-cart-plus" aria-hidden="true"></i>{maxQty === 0 ? 'Sudah di keranjang' : 'Keranjang'}</button>
+                  <button onClick={buyNow} className="btn-primary flex-1">Beli sekarang</button>
+                </div>
+                <Offer product={product} onChanged={onChanged} loginFirst={loginFirst} />
+              </>
+            )}
+            <div className="flex items-center gap-2">
+              {!isMine && <FavoriteButton productId={product.id} className="border border-line" />}
+              <button onClick={share} className="btn-icon border border-line bg-white" aria-label="Bagikan"><i className="fa-solid fa-share-nodes" aria-hidden="true"></i></button>
+              {!isMine && <button onClick={() => (currentUser ? setReporting(true) : loginFirst())} className="text-sm text-muted hover:text-red-700 hover:underline ml-auto min-h-11">Laporkan barang</button>}
+            </div>
+          </div>
+
+          {seller && (
+            <div className="card p-4 mt-5 flex flex-wrap items-center gap-3">
+              <Avatar user={seller} className="w-12 h-12" />
+              <div className="flex-1 min-w-0">
+                <Link to={`/toko/${seller.id}`} className="font-semibold hover:underline block truncate">{seller.name}</Link>
+                <p className="text-xs text-muted">
+                  {stats?.rating_count > 0 ? <><i className="fa-solid fa-star text-gold" aria-hidden="true"></i> {stats.rating_avg} dari {stats.rating_count} ulasan</> : 'Belum ada ulasan'}
+                  {seller.faculty && ` · ${seller.faculty}`}
+                </p>
+              </div>
+              {!isMine && <Link to={`/chat/${seller.id}?product=${product.id}`} className="btn-outline px-4"><i className="fa-solid fa-comment-dots" aria-hidden="true"></i>Chat</Link>}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <section className="mt-8 max-w-3xl">
+        <h2 className="section-title mb-2">Deskripsi</h2>
+        <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{product.description}</p>
+      </section>
+      {reporting && <ReportModal productId={product.id} onClose={() => setReporting(false)} />}
+    </div>
+  );
+};
 
 const ProductDetail = () => {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const { products, cart, addToCart, currentUser, showToast } = useApp();
-  const [fetched, setFetched] = useState({ id: null, data: null });
-  const [currentImg, setCurrentImg] = useState(0);
-  const [qty, setQty] = useState(1);
-
-  // Katalog hanya berisi barang aktif. Barang yang dipesan/terjual/milik sendiri diambil langsung.
-  const fromList = products.find(p => p.id === id);
-  const inList = !!fromList;
-  const product = fromList || (fetched.id === id ? fetched.data : null);
-  const loading = !inList && fetched.id !== id;
-
-  useEffect(() => {
-    if (inList) return;
-    let cancelled = false;
-    api.get(`/products/${id}`)
-      .then(res => { if (!cancelled) setFetched({ id, data: res.data }); })
-      .catch(() => { if (!cancelled) setFetched({ id, data: null }); });
-    return () => { cancelled = true; };
-  }, [id, inList]);
-
-  if (!product && loading) {
-    return (
-      <div className="min-h-screen bg-bg-custom flex items-center justify-center pt-20 text-sm text-gray-400 font-sans">
-        Memuat barang...
-      </div>
-    );
+  const { data, loading, error, reload } = useFetch(`/products/${id}`);
+  if (loading) return <Loading text="Memuat barang..." />;
+  if (!data) {
+    return <div className="page">{error === 'Barang tidak ditemukan' || error === 'Data tidak ditemukan'
+      ? <Empty icon="fa-box-open" title="Barang tidak ditemukan" text="Barang ini sudah dihapus atau disembunyikan penjualnya." to="/products" action="Lihat barang lain" />
+      : <LoadError message={error} onRetry={reload} />}</div>;
   }
-
-  if (!product) {
-    return (
-      <div className="min-h-screen bg-bg-custom flex items-center justify-center px-6 pt-20 pb-16">
-        <div className="text-center">
-          <div className="w-20 h-20 bg-white rounded-2xl border border-gray-100/80 flex items-center justify-center mx-auto mb-5 shadow-soft animate-float">
-            <i className="fa-solid fa-circle-question text-3xl text-gray-300"></i>
-          </div>
-          <h2 className="text-2xl font-extrabold text-ink mb-2">Barang Tidak Ditemukan</h2>
-          <p className="text-gray-500 mb-8">Mungkin barang ini sudah dihapus atau tidak tersedia.</p>
-          <Link to="/products" className="btn-primary">
-            <i className="fa-solid fa-arrow-left"></i>
-            Kembali
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  const handleAdd = () => {
-    if (!currentUser) {
-      showToast('Login dulu!');
-      navigate('/login');
-      return;
-    }
-    addToCart(product.id, Math.min(qty, maxQty)).then(ok => { if (ok) setQty(1); });
-  };
-
-  const isMine = currentUser?.id === product.seller_id;
-  const inCartQty = cart.find(i => i.product_id === product.id)?.qty || 0;
-  const stock = product.stock ?? 0;
-  const maxQty = Math.max(0, stock - inCartQty);
-  const statusNote = {
-    reserved: 'Barang ini sedang dipesan pembeli lain.',
-    sold: 'Stok barang ini sudah habis.',
-    inactive: 'Barang ini sedang disembunyikan penjual.',
-  }[product.status];
-
-  const images = product.images?.length > 0 ? product.images : ['https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=600&auto=format&fit=crop'];
-
-  return (
-    <div className="min-h-screen bg-bg-custom pt-20 md:pt-[140px] pb-16 font-sans">
-      <div className="max-w-6xl mx-auto px-5 md:px-8">
-        <button onClick={() => navigate(-1)} className="inline-flex items-center gap-2 text-sm font-bold text-gray-400 hover:text-ink transition-all duration-300 mb-6 group hover:gap-3">
-          <i className="fa-solid fa-arrow-left text-xs group-hover:-translate-x-1 transition-transform"></i>
-          Kembali
-        </button>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-14">
-          {/* Images */}
-          <Reveal className="space-y-4">
-            <div className="aspect-square rounded-3xl overflow-hidden bg-gray-50 border border-gray-100/80 shadow-soft relative">
-              <img
-                src={images[currentImg]}
-                alt={product.name}
-                className="w-full h-full object-cover transition-all duration-500"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent pointer-events-none"></div>
-              {images.length > 1 && (
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2">
-                  {images.map((_, i) => (
-                    <button key={i} onClick={() => setCurrentImg(i)}
-                      className={`transition-all duration-500 rounded-full ${currentImg === i ? 'w-8 h-2 shadow-lg' : 'w-2 h-2 bg-white/50 hover:bg-white/80'}`}
-                      style={currentImg === i ? { background: 'linear-gradient(90deg, #C9A44C, #486C26)' } : {}}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-            {images.length > 1 && (
-              <div className="flex gap-3 overflow-x-auto pb-2">
-                {images.map((img, i) => (
-                  <button
-                    key={i}
-                    onClick={() => setCurrentImg(i)}
-                    className={`w-16 h-16 rounded-xl overflow-hidden flex-shrink-0 border-2 transition-all duration-300 ${
-                      currentImg === i ? 'shadow-md scale-105' : 'border-transparent opacity-60 hover:opacity-100'
-                    }`}
-                    style={currentImg === i ? { borderColor: '#486C26', boxShadow: '0 4px 15px -3px rgba(72,108,38,0.3)' } : {}}
-                  >
-                    <img src={img} alt="" className="w-full h-full object-cover" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </Reveal>
-
-          {/* Info */}
-          <Reveal delay={120}>
-            <div className="flex items-center gap-2 mb-3">
-              <span className="badge-green">{product.category}</span>
-              <span className="badge-gray">{product.condition || 'Baik'}</span>
-            </div>
-
-            <h1 className="text-2xl md:text-3xl font-extrabold text-ink leading-tight mb-4 tracking-tight">
-              {product.name}
-            </h1>
-
-            <p className="text-3xl font-extrabold mb-2 gradient-text price-num">
-              Rp {product.price?.toLocaleString('id-ID')}
-            </p>
-            <p className="text-sm text-gray-500 font-medium mb-6">
-              {product.status === 'active' && stock > 0
-                ? <>Stok: <span className="font-bold text-ink">{stock}</span>{inCartQty > 0 && <span className="text-gray-400"> &middot; {inCartQty} di keranjangmu</span>}</>
-                : <span className="text-red-500 font-bold">Stok habis</span>}
-            </p>
-
-            <div className="bg-white rounded-2xl p-5 border border-gray-100/80 shadow-soft mb-5 relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #486C26, #C9A44C, #486C26)' }}></div>
-              <h3 className="font-bold text-sm text-gray-400 uppercase tracking-[0.1em] mb-3">Deskripsi</h3>
-              <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-wrap">
-                {product.description || 'Tidak ada deskripsi.'}
-              </p>
-            </div>
-
-            <div className="bg-white rounded-2xl p-5 border border-gray-100/80 shadow-soft mb-8 relative overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-[2px]" style={{ background: 'linear-gradient(90deg, #C9A44C, #486C26, #C9A44C)' }}></div>
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                  <p className="text-gray-400 text-xs font-medium">Penjual</p>
-                  <p className="font-bold text-ink">{product.seller_name || 'Mahasiswa UPN'}</p>
-                </div>
-                <div>
-                  <p className="text-gray-400 text-xs font-medium">Lokasi</p>
-                  <p className="font-bold text-ink">UPN Veteran Jatim</p>
-                </div>
-              </div>
-            </div>
-
-            {isMine ? (
-              <Link to="/seller" className="w-full py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-3 bg-white border border-gray-200/80 text-ink hover:shadow-md transition-all">
-                <i className="fa-solid fa-store text-primary"></i>
-                Ini barangmu &middot; Kelola di Toko Saya
-              </Link>
-            ) : statusNote ? (
-              <div className="w-full py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-3 bg-gray-100/80 text-gray-500">
-                <i className="fa-solid fa-lock"></i>
-                {statusNote}
-              </div>
-            ) : maxQty === 0 ? (
-              <Link to="/cart" className="w-full py-4 rounded-2xl font-bold text-sm flex items-center justify-center gap-3 bg-white border border-primary/30 text-primary hover:shadow-md transition-all">
-                <i className="fa-solid fa-bag-shopping"></i>
-                Semua stok sudah di keranjangmu &middot; Lihat Keranjang
-              </Link>
-            ) : (
-              <div className="flex gap-3">
-              {maxQty > 1 && (
-                <div className="flex items-center gap-1.5 rounded-2xl p-1.5 bg-white border border-gray-100/80 shadow-soft">
-                  <button onClick={() => setQty(q => Math.max(1, q - 1))} disabled={qty <= 1}
-                    className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-gray-50 text-gray-500 disabled:opacity-30">
-                    <i className="fa-solid fa-minus text-xs"></i>
-                  </button>
-                  <span className="w-8 text-center font-bold text-ink">{Math.min(qty, maxQty)}</span>
-                  <button onClick={() => setQty(q => Math.min(maxQty, q + 1))} disabled={qty >= maxQty}
-                    className="w-9 h-9 flex items-center justify-center rounded-xl hover:bg-gray-50 text-gray-500 disabled:opacity-30">
-                    <i className="fa-solid fa-plus text-xs"></i>
-                  </button>
-                </div>
-              )}
-              <button
-                onClick={handleAdd}
-                className="flex-1 text-white py-4 rounded-2xl font-bold text-sm transition-all duration-300 flex items-center justify-center gap-3 active:scale-[0.98] group"
-                style={{ background: 'linear-gradient(135deg, #16210F, #2D4A1A)', boxShadow: '0 8px 30px -5px rgba(22,33,15,0.5)' }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #486C26, #2F4A1A)'; e.currentTarget.style.boxShadow = '0 14px 40px -5px rgba(72,108,38,0.5), 0 0 30px rgba(201,164,76,0.15)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'linear-gradient(135deg, #16210F, #2D4A1A)'; e.currentTarget.style.boxShadow = '0 8px 30px -5px rgba(22,33,15,0.5)'; e.currentTarget.style.transform = ''; }}>
-                <i className="fa-solid fa-cart-plus group-hover:scale-110 transition-transform"></i>
-                Tambah ke Keranjang
-              </button>
-              </div>
-            )}
-          </Reveal>
-        </div>
-      </div>
-    </div>
-  );
+  return <Detail key={data.id} product={data} onChanged={reload} />;
 };
 
 export default ProductDetail;

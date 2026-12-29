@@ -3,7 +3,7 @@
 -- Jalankan SQL ini di Supabase SQL Editor (Dashboard → SQL)
 -- ═══════════════════════════════════════════════════════════════
 
--- Urutan untuk instalasi baru: migration.sql → 002_flow_jual_beli.sql → 003_stok_barang.sql → 004_storage_foto_produk.sql
+-- Urutan untuk instalasi baru: migration.sql → 002_flow_jual_beli.sql → 003_stok_barang.sql → 004_storage_foto_produk.sql → 005_marketplace.sql → 006_nego_bayar_sengketa.sql → 007_kurir.sql → 008_pemberitahuan.sql
 
 -- 1. TABEL USERS (terhubung ke Supabase Auth)
 CREATE TABLE IF NOT EXISTS users (

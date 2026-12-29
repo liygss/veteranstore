@@ -1,168 +1,148 @@
-import React, { useState } from 'react';
-import { useApp } from '../context/AppContext';
-import { ORDER_STATUS } from './orderConfig';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import api from '../api/axios';
+import { useApp } from '../context/useApp';
+import { DELIVERY, ORDER_STATUS, PAYMENT, PAYMENT_STATUS } from '../constants';
+import { canCheckPayment, canPay, getActions, getHint } from '../orderRules';
+import { formatDate, rupiah } from '../utils';
+import Modal from './ui/Modal';
+import ProductImage from './ui/ProductImage';
+import Stars from './ui/Stars';
 
-const STEPS = ['pending', 'processed', 'shipped', 'delivered'];
-const STEP_LABELS = ['Dipesan', 'Diterima', 'Dikirim', 'Selesai'];
-
-// Apa yang perlu dilakukan selanjutnya, dilihat dari sisi pembeli / penjual
-const HINTS = {
-  buyer: {
-    pending: 'Menunggu penjual menerima pesananmu.',
-    processed: 'Penjual menerima pesananmu. Hubungi penjual untuk atur COD atau pengiriman.',
-    shipped: 'Barang sedang dikirim / siap COD. Konfirmasi setelah barang kamu terima.',
-    delivered: 'Transaksi selesai. Terima kasih!',
-    cancelled: 'Pesanan dibatalkan.',
-  },
-  seller: {
-    pending: 'Pesanan baru! Terima jika barang masih ada, atau tolak.',
-    processed: 'Hubungi pembeli untuk atur COD atau pengiriman, lalu tandai sudah dikirim.',
-    shipped: 'Menunggu pembeli mengonfirmasi barang sudah diterima.',
-    delivered: 'Selesai. Barang sudah terjual.',
-    cancelled: 'Pesanan dibatalkan. Stok barang sudah dikembalikan.',
-  },
-};
-
-// Tombol aksi per peran & status. Admin dapat semua aksi.
-const ACTIONS = {
-  buyer: {
-    pending: [{ action: 'cancel', label: 'Batalkan', style: 'danger', confirm: 'Batalkan pesanan ini?' }],
-    processed: [{ action: 'complete', label: 'Barang Sudah Diterima', style: 'primary', confirm: 'Konfirmasi barang sudah kamu terima? Transaksi akan selesai.' }],
-    shipped: [{ action: 'complete', label: 'Barang Sudah Diterima', style: 'primary', confirm: 'Konfirmasi barang sudah kamu terima? Transaksi akan selesai.' }],
-  },
-  seller: {
-    pending: [
-      { action: 'reject', label: 'Tolak', style: 'danger', confirm: 'Tolak pesanan ini? Stok barang akan dikembalikan.' },
-      { action: 'accept', label: 'Terima Pesanan', style: 'primary' },
-    ],
-    processed: [
-      { action: 'reject', label: 'Batalkan', style: 'danger', confirm: 'Batalkan pesanan ini? Stok barang akan dikembalikan.' },
-      { action: 'ship', label: 'Tandai Dikirim / Siap COD', style: 'primary' },
-    ],
-  },
-};
-
-// Status hasil tiap aksi (sama dengan aturan di backend/routes/orders.js)
-const ACTION_RESULT = { accept: 'processed', reject: 'cancelled', ship: 'shipped', cancel: 'cancelled', complete: 'delivered' };
-
-const BUTTON_STYLE = {
-  primary: { className: 'text-white', style: { background: 'linear-gradient(135deg, #16210F, #2D4A1A)' } },
-  danger: { className: 'text-red-500 bg-red-50/80 hover:bg-red-100', style: {} },
-};
-
-const Party = ({ label, user }) => {
-  if (!user) return null;
+/** item: satu entri dari getActions(). onSubmit(alasan) */
+export const ActionModal = ({ item, onSubmit, onClose }) => {
+  const [reason, setReason] = useState('');
   return (
-    <div className="text-xs">
-      <span className="text-gray-400">{label}: </span>
-      <span className="font-bold text-ink">{user.name}</span>
-      {user.email && (
-        <a href={`mailto:${user.email}`} onClick={e => e.stopPropagation()} className="text-primary font-semibold hover:underline ml-1.5">
-          {user.email}
-        </a>
-      )}
-    </div>
+    <Modal title={item.label} onClose={onClose}>
+      <form onSubmit={e => { e.preventDefault(); onSubmit(reason); }}>
+        {item.confirm && <p className="text-sm">{item.confirm}</p>}
+        {item.reason && (
+          <>
+            <label htmlFor="action-reason" className="label mt-3">{item.reason} <span className="font-normal text-muted">(akan dilihat pihak lain)</span></label>
+            <textarea id="action-reason" required maxLength={300} rows={3} value={reason} onChange={e => setReason(e.target.value)} className="input" />
+          </>
+        )}
+        <button className={`${item.danger ? 'btn-danger' : 'btn-primary'} w-full mt-4`}>{item.label}</button>
+      </form>
+    </Modal>
   );
 };
 
-/**
- * view: 'buyer' (Pesanan Saya) | 'seller' (Toko Saya) | 'admin'
- */
-const OrderCard = ({ order, view, onChanged }) => {
-  const { orderAction, showToast } = useApp();
+const ReviewModal = ({ orderId, onDone, onClose }) => {
+  const { attempt } = useApp();
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    if (await attempt(() => api.post(`/orders/${orderId}/review`, { rating, comment }), 'Ulasan terkirim')) onDone();
+  };
+  return (
+    <Modal title="Ulas penjual" onClose={onClose}>
+      <form onSubmit={submit}>
+        <fieldset>
+          <legend className="label">Bagaimana transaksinya?</legend>
+          <div className="flex">
+            {[1, 2, 3, 4, 5].map(n => (
+              <label key={n} className="w-11 h-11 flex items-center justify-center text-2xl cursor-pointer rounded-lg has-focus-visible:outline-2 has-focus-visible:outline-primary">
+                <input type="radio" name="rating" required value={n} checked={rating === n} onChange={() => setRating(n)} className="sr-only" aria-label={`${n} bintang`} />
+                <i className={`fa-solid fa-star ${n <= rating ? 'text-gold' : 'text-[#C9CCC2]'}`} aria-hidden="true"></i>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label htmlFor="comment" className="label mt-3">Komentar <span className="font-normal text-muted">(opsional)</span></label>
+        <textarea id="comment" maxLength={1000} rows={3} value={comment} onChange={e => setComment(e.target.value)} className="input" />
+        <button disabled={!rating} className="btn-primary w-full mt-4">Kirim ulasan</button>
+      </form>
+    </Modal>
+  );
+};
+
+const Contact = ({ label, user, phone }) => user && (
+  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <span className="text-muted">{label}</span>
+    <Link to={`/toko/${user.id}`} className="font-semibold hover:underline">{user.name}</Link>
+    <Link to={`/chat/${user.id}`} className="link">Chat</Link>
+    {phone && <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" className="link">WhatsApp</a>}
+  </div>
+);
+
+/** view: 'buyer' | 'seller' | 'admin'. detail: dipakai di halaman detail, bukan di daftar */
+const OrderCard = ({ order, view, onChanged, detail = false }) => {
+  const { attempt } = useApp();
   const [busy, setBusy] = useState(false);
-  const cfg = ORDER_STATUS[order.status] || ORDER_STATUS.pending;
-  const stepIndex = STEPS.indexOf(order.status);
+  const [modal, setModal] = useState(null);
+  const status = ORDER_STATUS[order.status];
+  const actions = getActions(order, view);
+  const hint = getHint(order, view);
+  const canReview = view === 'buyer' && order.status === 'delivered' && !order.review && order.seller;
+  const paymentStep = canPay(order, view) ? 'Bayar' : canCheckPayment(order, view) ? 'Cek pembayaran' : null;
 
-  const actions = view === 'admin'
-    ? [...(ACTIONS.seller[order.status] || []), ...(ACTIONS.buyer[order.status] || [])]
-        .filter((a, i, arr) => arr.findIndex(b => b.action === a.action) === i)
-    : (ACTIONS[view]?.[order.status] || []);
+  // Pesan siap kirim, supaya penjual yang sedang tidak membuka website tetap tahu
+  const nudge = view === 'buyer' && order.status === 'pending' && order.seller?.phone
+    && `https://wa.me/${order.seller.phone}?text=${encodeURIComponent(`Halo ${order.seller.name}, aku memesan ${order.items.map(i => `${i.name} (${i.qty}x)`).join(', ')} di Veteran Store, total ${rupiah(order.total)}. Tolong dicek ya: ${window.location.origin}/orders/${order.id}`)}`;
 
-  const run = async ({ action, confirm }) => {
-    if (confirm && !window.confirm(confirm)) return;
+  const run = async (action, extra) => {
     setBusy(true);
-    const ok = await orderAction(order.id, action);
+    const ok = await attempt(() => api.put(`/orders/${order.id}/action`, { action, ...extra }), 'Status pesanan diperbarui');
     setBusy(false);
-    if (ok) {
-      showToast(`Status pesanan: ${ORDER_STATUS[ACTION_RESULT[action]].label}`);
-      onChanged?.();
-    }
+    onChanged();
+    return ok;
   };
 
   return (
-    <div className="bg-white rounded-2xl p-5 border border-gray-100/80 shadow-soft relative overflow-hidden">
-      <div className="absolute top-0 left-0 bottom-0 w-[3px]" style={{ background: cfg.bar }}></div>
+    <article className="card p-4 md:p-5">
+      <header className="flex items-center justify-between gap-3 text-xs text-muted">
+        <span>{formatDate(order.created_at)} · #{order.id.slice(0, 8)}</span>
+        <span className={status.badge}><i className={`fa-solid ${status.icon}`} aria-hidden="true"></i>{status.label}</span>
+      </header>
 
-      <div className="ml-2 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="text-xs text-gray-400 font-medium">
-            #{order.id?.slice(0, 8)} &middot; {new Date(order.created_at).toLocaleDateString('id-ID', { year: 'numeric', month: 'short', day: 'numeric' })}
-          </div>
-          <span className={`${cfg.badge} flex items-center gap-1 whitespace-nowrap`}>
-            <i className={`fa-solid ${cfg.icon} text-[8px]`}></i>
-            {cfg.label}
-          </span>
-        </div>
-
-        {stepIndex >= 0 && (
-          <div className="flex items-center gap-1.5">
-            {STEPS.map((s, i) => (
-              <div key={s} className="flex-1">
-                <div className={`h-1.5 rounded-full ${i <= stepIndex ? '' : 'bg-gray-100'}`}
-                  style={i <= stepIndex ? { background: 'linear-gradient(90deg, #486C26, #C9A44C)' } : {}}></div>
-                <p className={`text-[10px] mt-1 font-semibold ${i <= stepIndex ? 'text-primary' : 'text-gray-300'}`}>{STEP_LABELS[i]}</p>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="space-y-1.5">
-          {order.items.map((item, i) => (
-            <div key={item.productId || i} className="flex items-center justify-between gap-3 text-sm">
-              <span className="font-bold text-ink truncate">
-                {item.name || 'Barang'} <span className="text-gray-400 font-semibold">&times;{item.qty || 1}</span>
-              </span>
-              <span className="text-gray-500 whitespace-nowrap price-num">Rp {((item.price || 0) * (item.qty || 1)).toLocaleString('id-ID')}</span>
+      <ul className="mt-3 space-y-3">
+        {order.items.map(item => (
+          <li key={item.productId} className="flex items-center gap-3 text-sm">
+            <ProductImage src={item.image} className="w-14 h-14 rounded-lg shrink-0" />
+            <div className="flex-1 min-w-0">
+              <Link to={`/product/${item.productId}`} className="font-medium line-clamp-2 hover:underline">{item.name}</Link>
+              <p className="text-muted">{item.qty} x {rupiah(item.price)}</p>
             </div>
-          ))}
-          <div className="flex items-center justify-between pt-2 border-t border-gray-50">
-            <span className="text-xs text-gray-400 font-semibold">{order.items.reduce((n, i) => n + (i.qty || 1), 0)} barang</span>
-            <span className="font-extrabold gradient-text price-num">Rp {(order.total || 0).toLocaleString('id-ID')}</span>
-          </div>
-        </div>
+          </li>
+        ))}
+      </ul>
+      {order.shipping_fee > 0 && <p className="flex justify-between text-sm text-muted mt-4">Ongkir <span>{rupiah(order.shipping_fee)}</span></p>}
+      <p className="flex justify-between items-baseline border-t border-line mt-4 pt-3 text-sm">
+        Total <span className="price text-base">{rupiah(order.total)}</span>
+      </p>
 
-        <div className="space-y-1.5 bg-gray-50/80 rounded-xl p-3">
-          {view !== 'buyer' && <Party label="Pembeli" user={order.buyer} />}
-          {view !== 'seller' && <Party label="Penjual" user={order.seller} />}
-          {order.shipping_address && (
-            <div className="text-xs">
-              <span className="text-gray-400">Alamat / COD & kontak: </span>
-              <span className="text-ink whitespace-pre-line">{order.shipping_address}</span>
-            </div>
-          )}
-        </div>
+      {order.courier_fee > 0 && <p className="flex justify-between gap-3 text-sm mt-1">Ongkir kurir <span className="text-right"><span className="price">{rupiah(order.courier_fee)}</span> <span className="text-muted">dibayar pembeli ke kurir</span></span></p>}
 
-        {view !== 'admin' && (
-          <p className="text-xs text-gray-500 flex items-start gap-2">
-            <i className="fa-solid fa-circle-info text-gold-dark/70 mt-0.5"></i>
-            {HINTS[view][order.status]}
-          </p>
-        )}
-
-        {actions.length > 0 && (
-          <div className="flex flex-wrap justify-end gap-2">
-            {actions.map(a => (
-              <button key={a.action} disabled={busy} onClick={() => run(a)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all hover:opacity-90 disabled:opacity-50 ${BUTTON_STYLE[a.style].className}`}
-                style={BUTTON_STYLE[a.style].style}>
-                {a.label}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="bg-bg-custom rounded-lg p-3 mt-3 text-sm space-y-1.5 wrap-anywhere">
+        {view !== 'buyer' && <Contact label="Pembeli" user={order.buyer} phone={order.buyer_phone} />}
+        {view !== 'seller' && <Contact label="Penjual" user={order.seller} phone={order.seller?.phone} />}
+        <Contact label="Kurir" user={order.courier} phone={order.courier?.phone} />
+        {order.pickup_address && view !== 'buyer' && <p><span className="text-muted">Jemput di:</span> {order.pickup_address}</p>}
+        <p><span className="text-muted">{DELIVERY[order.delivery_method]}{order.courier_zone && `, ${order.courier_zone}`}:</span> {order.shipping_address}</p>
+        <p><span className="text-muted">Bayar:</span> {PAYMENT[order.payment_method]}{order.payment_method === 'transfer' && !['pending', 'cancelled'].includes(order.status) && ` (${PAYMENT_STATUS[order.payment_status][0].toLowerCase()})`}</p>
+        {order.note && <p><span className="text-muted">Catatan:</span> {order.note}</p>}
+        {order.status === 'disputed' && <p className="text-red-800"><span className="font-semibold">Masalah:</span> {order.dispute_reason}</p>}
+        {order.status === 'cancelled' && order.cancel_reason && <p className="text-red-800"><span className="font-semibold">Alasan batal:</span> {order.cancel_reason}</p>}
       </div>
-    </div>
+
+      {hint && <p className="text-sm text-muted mt-3">{hint}</p>}
+      {order.review && (
+        <div className="mt-3 text-sm"><Stars value={order.review.rating} />{order.review.comment && <p className="mt-1 wrap-anywhere">{order.review.comment}</p>}</div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 mt-4 empty:hidden">
+        {!detail && <Link to={`/orders/${order.id}`} className={paymentStep ? 'btn-primary order-last' : 'btn-outline'}>{paymentStep || 'Lihat detail'}</Link>}
+        {nudge && <a href={nudge} target="_blank" rel="noreferrer" className="btn-outline"><i className="fa-brands fa-whatsapp" aria-hidden="true"></i>Kabari penjual</a>}
+        {actions.map(a => (
+          <button key={a.action} disabled={busy} onClick={() => (a.reason || a.confirm ? setModal(a) : run(a.action))} className={a.danger ? 'btn-danger' : 'btn-primary'}>{a.label}</button>
+        ))}
+        {canReview && <button onClick={() => setModal('review')} className="btn-primary">Beri ulasan</button>}
+      </div>
+      {modal === 'review' && <ReviewModal orderId={order.id} onClose={() => setModal(null)} onDone={() => { setModal(null); onChanged(); }} />}
+      {modal?.action && <ActionModal item={modal} onSubmit={reason => { setModal(null); run(modal.action, { reason }); }} onClose={() => setModal(null)} />}
+    </article>
   );
 };
 

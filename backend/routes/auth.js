@@ -1,162 +1,67 @@
 import express from 'express';
-import supabase, { authClient } from '../db/connection.js';
+import supabase from '../db/connection.js';
 import { requireAuth } from '../middleware/auth.js';
+import { httpError, normalizePhone, text, unwrap } from '../utils/http.js';
+import { removeImages, storeImages } from '../utils/images.js';
 
+// Daftar, masuk, dan keluar ditangani Supabase Auth langsung dari browser
+// supaya sesi diperbarui otomatis. Backend hanya memverifikasi token-nya.
 const router = express.Router();
 
-// POST /api/auth/register
-router.post('/register', async (req, res) => {
-  const { name, email, password } = req.body;
-  try {
-    const { data, error } = await authClient.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { name }
-      }
-    });
+// POST /auth/check-email — beri tahu lebih awal jika bukan email mahasiswa UPN.
+// Penegakan sebenarnya ada di trigger database (db/005_marketplace.sql).
+router.post('/check-email', async (req, res) => {
+  const allowed = unwrap(await supabase.rpc('is_email_allowed', { p_email: text(req.body?.email, 254) }));
+  res.json({ allowed });
+});
 
-    if (error) {
-      return res.status(400).json({ message: error.message });
+const publicFields = ({
+  id, name, email, role, avatar, phone, faculty, bio, payment_info, pickup_address, self_delivery, delivery_fee, created_at,
+}) => ({
+  id, name, email, role, avatar, phone, faculty, bio, payment_info, pickup_address, self_delivery, delivery_fee, created_at,
+});
+
+router.get('/me', requireAuth, (req, res) => res.json({ user: publicFields(req.user) }));
+
+// PUT /auth/me — { name, phone, faculty, bio, payment_info, pickup_address, self_delivery, delivery_fee, avatar? (data URL) }
+router.put('/me', requireAuth, async (req, res) => {
+  const body = req.body || {};
+  const changes = {};
+
+  if (body.name !== undefined) {
+    changes.name = text(body.name, 80);
+    if (!changes.name) throw httpError(400, 'Nama wajib diisi');
+  }
+  if (body.phone !== undefined) {
+    changes.phone = body.phone ? normalizePhone(body.phone) : null;
+    if (body.phone && !changes.phone) throw httpError(400, 'Nomor WhatsApp tidak valid. Contoh: 081234567890');
+  }
+  if (body.faculty !== undefined) changes.faculty = text(body.faculty, 80) || null;
+  if (body.bio !== undefined) changes.bio = text(body.bio, 300) || null;
+  if (body.pickup_address !== undefined) changes.pickup_address = text(body.pickup_address, 300) || null;
+  if (body.self_delivery !== undefined) changes.self_delivery = body.self_delivery === true;
+  if (body.delivery_fee !== undefined) {
+    changes.delivery_fee = Number(body.delivery_fee);
+    if (!Number.isInteger(changes.delivery_fee) || changes.delivery_fee < 0 || changes.delivery_fee > 1_000_000) {
+      throw httpError(400, 'Ongkir harus antara Rp0 dan Rp1.000.000');
     }
-
-    const user = data.user;
-    res.status(201).json({
-      user: {
-        id: user.id,
-        name: user.user_metadata?.name || name,
-        email: user.email,
-        role: 'customer'
-      },
-      token: data.session?.access_token || null,
-      message: data.session ? null : 'Cek email untuk verifikasi'
-    });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
   }
-});
+  if (body.payment_info !== undefined) changes.payment_info = text(body.payment_info, 300) || null;
 
-// POST /api/auth/login
-router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
-  try {
-    const { data, error } = await authClient.auth.signInWithPassword({
-      email,
-      password
-    });
-
-    if (error) {
-      return res.status(401).json({ message: error.message });
-    }
-
-    const { data: profile } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', data.user.id)
-      .single();
-
-    const userProfile = profile || {
-      id: data.user.id,
-      name: data.user.user_metadata?.name || email.split('@')[0],
-      email: data.user.email,
-      role: 'customer'
-    };
-
-    res.json({
-      user: {
-        id: userProfile.id,
-        name: userProfile.name,
-        email: userProfile.email,
-        role: userProfile.role,
-        avatar: userProfile.avatar
-      },
-      token: data.session.access_token
-    });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
+  const replaceAvatar = typeof body.avatar === 'string' && body.avatar !== req.user.avatar;
+  if (replaceAvatar) {
+    const { images } = await storeImages([body.avatar], req.user.id);
+    changes.avatar = images[0];
   }
-});
+  if (Object.keys(changes).length === 0) return res.json({ user: publicFields(req.user) });
 
-// POST /api/auth/google — ensure profile exists after Supabase OAuth redirect
-router.post('/google', requireAuth, async (req, res) => {
-  try {
-    const { name, email, avatar } = req.body;
-
-    const { data: existing } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', req.user.id)
-      .single();
-
-    if (!existing) {
-      const { error } = await supabase
-        .from('users')
-        .insert({
-          id: req.user.id,
-          name: name || email.split('@')[0],
-          email,
-          role: 'customer',
-          avatar
-        });
-
-      if (error) throw error;
-    }
-
-    const { data: profile } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', req.user.id)
-      .single();
-
-    res.json({
-      user: {
-        id: profile.id,
-        name: profile.name,
-        email: profile.email,
-        role: profile.role,
-        avatar: profile.avatar
-      }
-    });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
+  const { data, error } = await supabase.from('users').update(changes).eq('id', req.user.id).select().single();
+  if (error) {
+    if (replaceAvatar) await removeImages([changes.avatar], req.user.id);
+    throw error;
   }
-});
-
-// POST /api/auth/logout
-router.post('/logout', async (req, res) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (authHeader) {
-      const token = authHeader.split(' ')[1];
-      await supabase.auth.admin.signOut(token);
-    }
-    res.json({ message: 'Logged out' });
-  } catch (err) {
-    res.json({ message: 'Logged out' });
-  }
-});
-
-// GET /api/auth/users — admin only
-router.get('/users', requireAuth, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ message: 'Akses ditolak' });
-  }
-  try {
-    const { data, error } = await supabase
-      .from('users')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    res.json(data);
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-});
-
-// GET /api/auth/me — get current user profile
-router.get('/me', requireAuth, async (req, res) => {
-  res.json({ user: req.user });
+  if (replaceAvatar) await removeImages([req.user.avatar], req.user.id);
+  res.json({ user: publicFields(data) });
 });
 
 export default router;
